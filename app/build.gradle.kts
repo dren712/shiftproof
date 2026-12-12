@@ -20,15 +20,16 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    // Release signing: keystore path from -PshiftKeystore, passwords from the environment. Nothing is stored in the repo.
-    val keystore = providers.gradleProperty("shiftKeystore").orNull
+    fun secret(name: String, env: String) =
+        providers.gradleProperty(name).orElse(providers.environmentVariable(env)).orNull
+    val keystore = secret("shiftKeystore", "SHIFT_KEYSTORE")
     if (keystore != null) signingConfigs.create("release") {
         storeFile = file(keystore)
-        storePassword = providers.environmentVariable("SHIFT_STORE_PASSWORD").get()
-        keyAlias = providers.gradleProperty("shiftKeyAlias").orElse("shiftproof").get()
-        keyPassword = providers.environmentVariable("SHIFT_KEY_PASSWORD").orElse(storePassword!!).get()
+        storePassword = secret("shiftKeystorePassword", "SHIFT_KEYSTORE_PASSWORD")
+            ?: throw IllegalArgumentException("Set shiftKeystorePassword or SHIFT_KEYSTORE_PASSWORD")
+        keyAlias = secret("shiftKeyAlias", "SHIFT_KEY_ALIAS") ?: "shiftproof"
+        keyPassword = secret("shiftKeyPassword", "SHIFT_KEY_PASSWORD") ?: storePassword
     }
-
     buildTypes {
         release {
             signingConfig = signingConfigs.findByName("release")

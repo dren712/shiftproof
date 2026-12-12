@@ -24,7 +24,7 @@ The proxy and phone reject prices older than 300 seconds or over 30 seconds ahea
 
 ## Hosted build
 
-Deploy `server.mjs` and `verify.html` on an HTTPS host running Node with `node server.mjs`. Build with `./gradlew assembleDebug -PshiftServer=https://YOUR-HOST` (no trailing slash). The APK must use a public server for independent judge installs. Configure the verified domain's Digital Asset Links and own release signing before store distribution. Do not package `.env` or credentials in Android. The development build is not a production release.
+Deploy `server.mjs` and `verify.html` on an HTTPS host running Node with `node server.mjs`. Build with `./gradlew assembleDebug -PshiftServer=https://YOUR-HOST` (no trailing slash). The APK must use a public server for independent judge installs. For a signed release, create a keystore outside the repo and build with `./gradlew assembleRelease -PshiftServer=https://YOUR-HOST -PshiftKeystore=/path/app.keystore -PshiftKeyAlias=shiftproof` plus `SHIFT_KEYSTORE_PASSWORD` in the environment; without a keystore the release APK is left unsigned. Read the certificate with `apksigner verify --print-certs`, convert its SHA-256 to colon-separated uppercase bytes and set `ANDROID_CERT_SHA256` on the server: it then serves `/.well-known/assetlinks.json` for `com.shiftproof`, which wallets use to verify the app identity shown in the approval prompt. The host must also serve `favicon.ico`. Not yet checked against a real Seeker wallet prompt. Do not package `.env` or credentials in Android. The development build is not a production release.
 
 ## CoinGecko API
 

@@ -8,5 +8,6 @@
   "assets": {"directory": "dist", "not_found_handling": "none"},
   "observability": {"enabled": true}
   // COINGECKO_API_KEY (optional) is a secret: `npx wrangler secret put COINGECKO_API_KEY`.
+  // ANDROID_CERT_SHA256 (optional) is a secret: `npx wrangler secret put ANDROID_CERT_SHA256`.
   // For a free Demo key also add: "vars": {"COINGECKO_API_PLAN": "demo"}
 }

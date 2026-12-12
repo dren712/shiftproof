@@ -44,3 +44,20 @@ test('Ed25519 invoice, wrong image and modified text',async()=>{
   await fields.button.onclick()
   assert.match(fields.output.textContent,/Signature mismatch/)
 })
+test('server publishes Digital Asset Links only for a configured release certificate',async()=>{
+  const {spawn}=await import('node:child_process')
+  const cert=Array(32).fill('ab').join(':')
+  async function get(env,port){
+    const child=spawn(process.execPath,['server.mjs'],{cwd:new URL('.',import.meta.url),env:{...process.env,...env,PORT:port}})
+    try{
+      for(let i=0;;i++){
+        try{return await fetch(`http://127.0.0.1:${port}/.well-known/assetlinks.json`)}
+        catch(e){if(i>50)throw e;await new Promise(r=>setTimeout(r,100))}
+      }
+    }finally{child.kill()}
+  }
+  const on=await get({ANDROID_CERT_SHA256:cert},'18791')
+  assert.equal(on.headers.get('content-type'),'application/json')
+  assert.deepEqual((await on.json())[0].target,{namespace:'android_app',package_name:'com.shiftproof',sha256_cert_fingerprints:[cert.toUpperCase()]})
+  assert.equal((await get({ANDROID_CERT_SHA256:''},'18792')).status,404)
+})
