@@ -20,8 +20,18 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // Release signing: keystore path from -PshiftKeystore, passwords from the environment. Nothing is stored in the repo.
+    val keystore = providers.gradleProperty("shiftKeystore").orNull
+    if (keystore != null) signingConfigs.create("release") {
+        storeFile = file(keystore)
+        storePassword = providers.environmentVariable("SHIFT_STORE_PASSWORD").get()
+        keyAlias = providers.gradleProperty("shiftKeyAlias").orElse("shiftproof").get()
+        keyPassword = providers.environmentVariable("SHIFT_KEY_PASSWORD").orElse(storePassword!!).get()
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

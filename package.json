@@ -3,8 +3,10 @@
   "scripts": {
     "build": "./gradlew build",
     "ci": "npm run build",
-    "test": "node --test verify.test.mjs && ./gradlew testDebugUnitTest",
-    "start": "node --env-file-if-exists=.env server.mjs"
+    "test": "node --test verify.test.mjs server.test.mjs && ./gradlew testDebugUnitTest",
+    "start": "node --env-file-if-exists=.env server.mjs",
+    "build:public": "node scripts/build-public.mjs",
+    "deploy": "npx wrangler@4 deploy"
   },
   "description": "Wallet-signed, SOL-denominated shift invoices for on-site freelancers.",
   "displayName": "Shiftproof",

@@ -20,3 +20,6 @@ node_modules/
 .externalNativeBuild
 .cxx
 local.properties
+dist/
+.wrangler/
+.dev.vars

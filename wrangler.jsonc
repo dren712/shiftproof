@@ -1,0 +1,12 @@
+{
+  "name": "shiftproof",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "build": {"command": "node scripts/build-public.mjs"},
+  "assets": {"directory": "dist", "not_found_handling": "none"},
+  "observability": {"enabled": true}
+  // COINGECKO_API_KEY (optional) is a secret: `npx wrangler secret put COINGECKO_API_KEY`.
+  // For a free Demo key also add: "vars": {"COINGECKO_API_PLAN": "demo"}
+}
