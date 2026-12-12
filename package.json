@@ -20,5 +20,8 @@
   ],
   "private": true,
   "usecase": "Mobile",
-  "version": "1.0.0"
+  "version": "1.0.0",
+  "engines": {
+    "node": ">=22.9"
+  }
 }

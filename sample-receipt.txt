@@ -1,0 +1,20 @@
+Shiftproof v2
+Job: Event photography
+Bill to: Northstar Events
+Invoice ID: 4wBqpZM9xaSheZzJSMawUKKwhdpChKbZ5eu5ky4Vigw
+Start: 2026-12-12T18:13:26Z
+End: 2026-12-12T18:21:40Z
+Hourly: USD 36.00
+Total: USD 4.94
+Pay to: FVen3X669xLzsi6N2V91DoiyzHzg1uAgqiT8jZ9nS96Z
+Cluster: devnet
+Reference: 4wBqpZM9xaSheZzJSMawUKKwhdpChKbZ5eu5ky4Vigw
+Rate source: CoinGecko API / SOL in USD; opening 2026-12-12T18:13:26Z, closing 2026-12-12T18:21:40Z
+Open: 57.57 @ 2026-12-12T18:13:26Z
+Due at open: 0.085808581 SOL
+Close: 57.4 @ 2026-12-12T18:21:40Z
+Due at close: 0.086062718 SOL
+Photo SHA256: none
+Invoice only. Not a payment.
+Wallet: FVen3X669xLzsi6N2V91DoiyzHzg1uAgqiT8jZ9nS96Z
+Signature: PoB68XvgFQX7HepVDMxxWpoZZJtUs6itS3bPC4p9yfRKSAPt59x7MfD79RKvDoL8U36CpSqWL9Z3dJ8hCvfMvUU

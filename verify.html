@@ -1,111 +1,44 @@
 <!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Shiftproof · Verify an invoice</title>
-<style>
-body{font:18px/1.5 system-ui;color:#16352f;background:#faf7ed;margin:6vh auto;padding:16px;max-width:700px}
-h1{font-size:44px;letter-spacing:-2px;line-height:1.1}
-textarea,button{display:block;padding:16px;border:1px solid #16352f;border-radius:12px}
-textarea{box-sizing:border-box;width:100%;margin:20px 0}
-button{background:#16352f;color:white;font:bold 17px system-ui}
-button:disabled{opacity:.7}
-button:focus-visible,textarea:focus-visible,input:focus-visible{outline:3px solid #ab4918;outline-offset:3px}
-input{max-width:100%;min-height:44px}
-.actions{display:flex;gap:12px;flex-wrap:wrap}
-#sample{background:transparent;color:#16352f}
-textarea{font-size:16px}
-#mode{font-size:15px;margin:14px 0 0}
-h1{margin:12px 0}
-@media(max-width:480px){body{margin:12px auto;font-size:16px}h1{font-size:34px}textarea{height:190px}}
-output{display:block;white-space:pre-wrap;overflow-wrap:anywhere;padding:20px 0}
-a{color:inherit}
-</style>
-<strong>SHIFTPROOF / CLIENT COPY</strong>
-<h1>Who signed this shift?</h1>
-Check the wallet signature before you pay. Paste the whole invoice and optionally add the original work photo. Both stay in this browser.
-<p id="mode" role="status">Local verification · no wallet required</p>
-<textarea rows="10" aria-label="Signed invoice" placeholder="Shiftproof v1…"></textarea>
-<input type="file" accept="image/*" aria-label="Original photo">
-<div class="actions"><button>Check signature</button><button id="sample">Try a signed sample</button></div>
-<output aria-live="polite"></output>
-<small>A valid signature binds this wallet to the text, not the truth of the hours, prices, identity, or payment. Confirm the wallet separately. Rates by <a href="https://www.coingecko.com/en/api">CoinGecko API</a>.</small>
-<script>
-const $=s=>document.querySelector(s)
-const example=`Shiftproof v1
-Job: SAMPLE - event photography
-Start: 2026-12-12T18:13:26Z
-End: 2026-12-12T18:21:40Z
-Hourly: USD 36.00
-Total: USD 4.94
-CoinGecko API / SOL in USD
-Open: 57.57 @ 2026-12-12T18:13:26Z
-Close: 57.4 @ 2026-12-12T18:21:40Z
-Due at close: 0.086062718 SOL
-Photo SHA256: none
-Invoice only. Not a payment.
-Wallet: 52gN62X1GKTYnHuCtUMwS4LktPYGQkLRkb51AHzfnCCG
-Signature: 46RPSgziRRhgg2BT2pboFVYh3h5bMNEN4HauKdQeoQACcf8VCv3WxLW3Z6voq8wt7E8RUa4r7PxAsQrQGiX2mzsy`
-let generation=0
-const updateMode=()=>{
-  $('#mode').textContent=$('textarea').value.includes('Job: SAMPLE - event photography')?
-    'Sample · fictional shift, recorded CoinGecko rates, real test signature. Try changing the total and checking again.':
-    'Local verification · no wallet required'
-}
-$('#sample').onclick=()=>{
-  if(($('textarea').value.trim()||$('input').files.length)&&!confirm('Replace the current text and clear the selected photo?'))return
-  $('textarea').value=example
-  $('input').value=''
-  updateMode()
-  return $('button').onclick()
-}
-function decode(s,n){
-  const abc='123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
-  if(!s||s.length>90)throw Error()
-  let x=0n
-  for(const c of s){
-    const i=abc.indexOf(c)
-    if(i<0)throw Error()
-    x=x*58n+BigInt(i)
-  }
-  const arr=new Uint8Array(n)
-  for(let i=n-1;i>=0;i--){arr[i]=Number(x%256n);x/=256n}
-  if(x||s.match(/^1*/)[0].length!==arr.findIndex(b=>b!==0))throw Error()
-  return arr
-}
-$('button').onclick=async()=>{
-  const request=++generation
-  const result=$('output')
-  const file=$('input').files[0]
-  if(!$('textarea').value.trim()){
-    result.textContent='Paste the invoice including its Signature line, or try the sample.'
-    $('textarea').focus()
-    return
-  }
-  if(file?.size>25000000){result.textContent='Use an original photo under 25 MB, or remove it to check only the signature.';return}
-  $('button').disabled=true
-  result.textContent='Checking…'
-  try{
-    const parts=$('textarea').value.trim().split('\nSignature: ')
-    const [msg,sig]=parts
-    if(parts.length!==2||!msg.startsWith('Shiftproof v1\n'))throw Error()
-    const address=msg.match(/\nWallet: (\S+)$/)[1]
-    const key=await crypto.subtle.importKey('raw',decode(address,32),'Ed25519',false,['verify'])
-    if(!await crypto.subtle.verify('Ed25519',key,decode(sig,64),new TextEncoder().encode(msg))){
-      if(request===generation)result.textContent='Signature mismatch. Check that the text is unchanged or request the original invoice.'
-      return
-    }
-    let photo='Photo not checked.'
-    if(file){
-      const bytes=new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer()))
-      photo=msg.includes('\nPhoto SHA256: '+Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')+'\n')?'Photo matches.':'Photo mismatch.'
-    }
-    if(request===generation)result.textContent=`Valid wallet signature. ${photo}\n\n${msg}`
-  }catch{if(request===generation)result.textContent='Could not verify. Check the complete text and use a current browser on HTTPS or localhost.'}
-  finally{if(request===generation)$('button').disabled=false}
-}
-for(const el of document.querySelectorAll('textarea,input'))el.oninput=()=>{
-  generation++
-  $('button').disabled=false
-  $('output').textContent=''
-  updateMode()
-}
-</script></html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <title>Shiftproof · Verify an invoice</title>
+  <style>
+    body{font:18px/1.5 system-ui;color:#16352f;background:#faf7ed;margin:6vh auto;padding:16px;max-width:700px}
+    h1{font-size:44px;letter-spacing:-2px;line-height:1.1;margin:12px 0}
+    textarea,button{display:block;padding:16px;border:1px solid #16352f;border-radius:12px}
+    textarea{box-sizing:border-box;width:100%;margin:20px 0;font-size:16px}
+    button{background:#16352f;color:white;font:bold 17px system-ui}
+    button:disabled{opacity:.7}
+    button:focus-visible,textarea:focus-visible,input:focus-visible{outline:3px solid #ab4918;outline-offset:3px}
+    input{max-width:100%;min-height:44px}
+    .actions{display:flex;gap:12px;flex-wrap:wrap}
+    #sample{background:transparent;color:#16352f}
+    #mode{font-size:15px;margin:14px 0 0}
+    output{display:block;white-space:pre-wrap;overflow-wrap:anywhere;padding:20px 0}
+    a{color:inherit}
+    small{display:block;margin-top:16px}
+    @media(max-width:480px){body{margin:12px auto;font-size:16px}h1{font-size:34px}textarea{height:190px}}
+  </style>
+</head>
+<body>
+  <strong>SHIFTPROOF / CLIENT COPY</strong>
+  <h1>Who signed this shift?</h1>
+  Check the wallet signature and invoice arithmetic before you pay. Paste the whole invoice and optionally add the original work photo. Receipt text and photos stay in this browser.
+  <p id="mode" role="status">Local verification · no wallet required</p>
+  <textarea rows="10" aria-label="Signed invoice" placeholder="Shiftproof v2…"></textarea>
+  <input type="file" accept="image/*" aria-label="Original photo">
+  <div class="actions">
+    <button id="verify" type="button">Check signature and payment</button>
+    <button id="sample" type="button">Try a signed sample</button>
+  </div>
+  <output aria-live="polite"></output>
+  <small>
+    A signature binds a wallet key to the exact text; it does not prove identity, hours, or that work happened. Payment status is a live finalized-chain check, not an anti-replay guarantee. The closing CoinGecko mark can be up to 5 minutes old. For v2 payment checks, this page sends only the reference, recipient, amount, and cluster—not the receipt text or fragment. Confirm the wallet separately. Rates by <a href="https://www.coingecko.com/en/api">CoinGecko API</a>.
+  </small>
+  <script type="module" src="/verify.mjs"></script>
+</body>
+</html>

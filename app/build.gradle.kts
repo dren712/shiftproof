@@ -14,8 +14,11 @@ android {
         versionCode = 1
         versionName = "1.0"
         val server = providers.gradleProperty("shiftServer").orElse("http://localhost:8787").get()
+        val cluster = providers.gradleProperty("shiftCluster").orElse("devnet").get()
         require(server == "http://localhost:8787" || server.matches(Regex("https://[A-Za-z0-9.-]+")))
+        require(cluster in listOf("devnet", "mainnet")) { "shiftCluster must be devnet or mainnet" }
         buildConfigField("String", "SERVER", "\"$server\"")
+        buildConfigField("String", "CLUSTER", "\"$cluster\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -65,6 +68,8 @@ dependencies {
     implementation(libs.multimult)
     implementation(libs.seeker.connect)
     implementation(libs.seeker.connect.compose)
+    implementation("com.google.zxing:core:3.5.3")
+    implementation("org.bouncycastle:bcprov-jdk18on:1.80")
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)

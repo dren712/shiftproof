@@ -27,6 +27,9 @@ data class WalletUiState(
     val message: String? = null,
 )
 
+private class InvalidWalletSignatureException :
+    Exception("The wallet returned an invalid signature. Try signing again.")
+
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val dialogs = SeekerConnectDialogState()
@@ -34,7 +37,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val seekerConnect = SeekerConnect(
         SeekerConnectConfig(
             identity = DappIdentity("Shiftproof", if (BuildConfig.SERVER.startsWith("https:")) BuildConfig.SERVER else "https://localhost", "favicon.ico"),
-            chain = "solana:devnet",
+            chain = "solana:${BuildConfig.CLUSTER}",
         ),
         MwaSeekerLink(application),
         SharedPreferencesAuthorizationCache(application),
@@ -59,16 +62,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         perform {
             val address = checkNotNull(_uiState.value.address)
             val storage = getApplication<Application>().getSharedPreferences("shift",0)
-            check(!storage.contains("signed") && storage.getLong("end",0)==invoice.end)
-            val message = invoice.message(address)
+            check(
+                !storage.contains("signed") &&
+                    storage.getLong("end",0)==invoice.end &&
+                    storage.getString("reference",null)==invoice.reference,
+            )
+            val message = invoice.message(address, BuildConfig.CLUSTER)
             val bytes = message.encodeToByteArray()
             val signed = seekerConnect.signMessages(host, listOf(address), listOf(bytes)).single()
             // Wallets return either the bare signature or the message followed by it.
-            check(signed.size==64 || (signed.size==bytes.size+64 && signed.copyOf(bytes.size).contentEquals(bytes)))
+            if (!(signed.size==64 || (signed.size==bytes.size+64 && signed.copyOf(bytes.size).contentEquals(bytes)))) {
+                throw InvalidWalletSignatureException()
+            }
             val signature = signed.copyOfRange(signed.size-64, signed.size)
-            check(signature.size==64 && storage.getLong("end",0)==invoice.end)
+            if (!verifyEd25519Signature(address, bytes, signature)) throw InvalidWalletSignatureException()
+            check(
+                storage.getLong("end",0)==invoice.end &&
+                    storage.getString("reference",null)==invoice.reference,
+            )
             val receipt = "$message\nSignature: ${Base58.encodeToString(signature)}"
-            storage.edit().putString("signed",receipt).apply()
+            storage.edit().putString("signed",receipt).putString("payTo",address).apply()
             receipt
         }
     }
@@ -83,6 +96,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         try {
             val message = action()
             _uiState.update { it.copy(message = message) }
+        } catch (e: InvalidWalletSignatureException) {
+            _uiState.update { it.copy(message = e.message) }
         } catch (e: SeekerConnectException) {
             val status = when (e.code) {
                 SeekerConnectException.Code.REQUEST_DECLINED, SeekerConnectException.Code.CANCELLED,

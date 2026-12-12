@@ -4,8 +4,19 @@ import {assetLinksForCertificate} from '../assetlinks.mjs'
 
 await rm('dist', {recursive: true, force: true})
 await mkdir('dist/.well-known', {recursive: true})
+await mkdir('dist/vendor/noble-ed25519-3.3.0', {recursive: true})
 await copyFile('verify.html', 'dist/index.html')
+await copyFile('verify.mjs', 'dist/verify.mjs')
 await copyFile('favicon.ico', 'dist/favicon.ico')
+await copyFile('sample-receipt.txt', 'dist/sample-receipt.txt')
+await copyFile('vendor/noble-ed25519-3.3.0/index.js', 'dist/vendor/noble-ed25519-3.3.0/index.js')
+await copyFile('vendor/noble-ed25519-3.3.0/package.json', 'dist/vendor/noble-ed25519-3.3.0/package.json')
+await copyFile('vendor/noble-ed25519-3.3.0/LICENSE', 'dist/vendor/noble-ed25519-3.3.0/LICENSE')
+await writeFile('dist/_headers', `/*
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+`)
 const assetLinks = assetLinksForCertificate(process.env.ANDROID_CERT_SHA256)
 if (assetLinks) await writeFile('dist/.well-known/assetlinks.json', assetLinks)
 else console.warn('ANDROID_CERT_SHA256 missing: the wallet cannot verify the app identity until it is configured')

@@ -1,6 +1,7 @@
 // Cloudflare Workers entry. Static files are served from dist/ by the assets binding.
 import {createRates} from './rates.mjs'
 import {assetLinksForCertificate} from './assetlinks.mjs'
+import {checkPayment} from './payment.mjs'
 
 let rates
 export default {
@@ -11,11 +12,28 @@ export default {
     if (pathname === '/.well-known/assetlinks.json') {
       const assetLinks = assetLinksForCertificate(env.ANDROID_CERT_SHA256)
       return assetLinks
-        ? new Response(assetLinks, {headers: {'content-type': 'application/json'}})
+        ? new Response(assetLinks, {headers: {'content-type': 'application/json', 'cache-control': 'no-store'}})
         : new Response(null, {status: 404})
     }
+    if (pathname === '/payment') {
+      let response
+      try {
+        response = await checkPayment(
+          Object.fromEntries(new URL(request.url).searchParams),
+          {mainnetRpcUrl: env.SOLANA_RPC_URL},
+        )
+      } catch {
+        response = {status: 503, body: {error: 'payment check unavailable'}}
+      }
+      const body = typeof response.body === 'string' ? response.body : JSON.stringify(response.body)
+      const contentType = typeof response.body === 'string' ? 'text/plain; charset=utf-8' : 'application/json'
+      return new Response(body, {
+        status: response.status,
+        headers: {'content-type': contentType, 'cache-control': 'no-store'},
+      })
+    }
     if (pathname !== '/rates') return new Response(null, {status: 404})
-    rates ??= createRates({key: env.COINGECKO_API_KEY, plan: env.COINGECKO_API_PLAN})
+    rates ??= createRates({key: env.COINGECKO_API_KEY, demoKey: env.COINGECKO_DEMO_KEY})
     try {
       return new Response(await rates(), {headers: {'content-type': 'application/json', 'cache-control': 'no-store'}})
     } catch { return new Response('No current rate', {status: 503}) }
