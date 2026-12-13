@@ -27,7 +27,7 @@ class SampleInvoiceTest {
         )
         val start = Instant.parse("2026-12-12T18:13:26Z").epochSecond
         val end = Instant.parse("2026-12-12T18:21:40Z").epochSecond
-        val reference = Base58.encodeToString(ByteArray(32) { (it + 1).toByte() })
+        val reference = "6nHAcP6XqEYhXwpirph4VHXsgp8rsBcM8CZvarJiqHt3"
         val invoice = Invoice(
             job = "Event photography",
             currency = "USD",

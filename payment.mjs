@@ -98,7 +98,7 @@ export async function checkPayment(params, {
   const input = paymentInput(params)
   if (!input) return result(400, {state: 'refused', reason: 'bad input'})
   if (input.cluster === 'mainnet' && !mainnetRpcUrl) {
-    return result(503, 'mainnet check unavailable')
+    return result(503, {state: 'unavailable', reason: 'mainnet check unavailable'})
   }
   const endpoint = input.cluster === 'devnet' ? DEVNET_RPC : mainnetRpcUrl
   const cacheKey = `${input.cluster}:${input.reference}:${input.payTo}:${input.lamports}`
@@ -115,9 +115,10 @@ export async function checkPayment(params, {
   let slot
   let blockTime
   let refusedReason
+  let ignoredFailed = 0
   for (const entry of finalizedSignatures) {
     if (entry.err !== null && entry.err !== undefined) {
-      refusedReason ||= 'failed transaction'
+      ignoredFailed++
       continue
     }
     const transaction = await rpc(fetchImpl, endpoint, 'getTransaction', [
@@ -127,10 +128,11 @@ export async function checkPayment(params, {
     if (!transaction) continue
     const accountKeys = transaction.transaction?.message?.accountKeys ?? []
     if (!accountKeys.some(key => accountKeyString(key) === input.reference)) continue
-    if (!transaction.meta || transaction.meta.err !== null) {
-      refusedReason ||= 'failed transaction'
+    if (transaction.meta?.err !== null && transaction.meta?.err !== undefined) {
+      ignoredFailed++
       continue
     }
+    if (!transaction.meta) continue
     const transfer = nativeTransferLamports(transaction, input.payTo)
     if (transfer.received > 0n) {
       received += transfer.received
@@ -144,7 +146,7 @@ export async function checkPayment(params, {
     }
   }
   if (received >= input.lamports) {
-    const body = {state: 'paid', signature, lamports: received.toString(), slot, blockTime}
+    const body = {state: 'paid', signature, lamports: received.toString(), slot, blockTime, ignoredFailed}
     if (paidCache.size >= 1000) paidCache.delete(paidCache.keys().next().value)
     paidCache.set(cacheKey, {body, expires: now() + PAID_TTL})
     return result(200, body)
@@ -153,16 +155,26 @@ export async function checkPayment(params, {
   const confirmedSignatures = await rpc(fetchImpl, endpoint, 'getSignaturesForAddress', [
     input.reference, {commitment: 'confirmed', limit: 1000},
   ])
-  if (confirmedSignatures.some(entry => !finalized.has(entry.signature))) {
-    return result(200, {state: 'pending'})
+  let pending = false
+  for (const entry of confirmedSignatures) {
+    if (finalized.has(entry.signature)) continue
+    if (entry.err !== null && entry.err !== undefined) {
+      ignoredFailed++
+      continue
+    }
+    pending = true
+  }
+  if (pending) {
+    return result(200, {state: 'pending', ignoredFailed})
   }
   if (received > 0n) {
     return result(200, {
       state: 'short',
       received: received.toString(),
       missing: (input.lamports - received).toString(),
+      ignoredFailed,
     })
   }
-  if (refusedReason) return result(200, {state: 'refused', reason: refusedReason})
-  return result(200, {state: 'none'})
+  if (refusedReason) return result(200, {state: 'refused', reason: refusedReason, ignoredFailed})
+  return result(200, {state: 'none', ignoredFailed})
 }

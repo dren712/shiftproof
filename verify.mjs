@@ -369,25 +369,36 @@ async function checkPayment(invoice, fetchImpl) {
   })
   const response = await fetchImpl(`/payment?${params}`, {method: 'GET', cache: 'no-store', redirect: 'error'})
   const body = await response.text()
-  if (!response.ok) throw new Error(body || `HTTP ${response.status}`)
-  const result = JSON.parse(body)
+  let result
+  try {
+    result = JSON.parse(body)
+  } catch {
+    throw new Error(body || `HTTP ${response.status}`)
+  }
+  if (!response.ok && result.state !== 'unavailable') throw new Error(body || `HTTP ${response.status}`)
+  const ignoredFailed = Number.isSafeInteger(result.ignoredFailed) && result.ignoredFailed >= 0
+    ? result.ignoredFailed
+    : 0
   switch (result.state) {
     case 'paid':
       return {
         state: 'paid',
         text: `PAID · ${result.lamports} lamports finalized.`,
+        ignoredFailed,
         explorer: result.signature
           ? `https://explorer.solana.com/tx/${encodeURIComponent(result.signature)}?cluster=${invoice.cluster === 'devnet' ? 'devnet' : 'mainnet-beta'}`
           : null,
       }
     case 'short':
-      return {state: 'short', text: `SHORT · received ${result.received} lamports; missing ${result.missing}.`}
+      return {state: 'short', text: `SHORT · received ${result.received} lamports; missing ${result.missing}.`, ignoredFailed}
     case 'pending':
-      return {state: 'pending', text: 'Payment is pending finalization. It is not paid yet.'}
+      return {state: 'pending', text: 'Payment is pending finalization. It is not paid yet.', ignoredFailed}
     case 'none':
-      return {state: 'none', text: 'No finalized payment found yet.'}
+      return {state: 'none', text: 'Not paid yet.', ignoredFailed}
     case 'refused':
-      return {state: 'refused', text: `Payment refused: ${result.reason ?? 'transaction is not a valid SOL transfer.'}`}
+      return {state: 'refused', text: `Payment refused: ${result.reason ?? 'transaction is not a valid SOL transfer.'}`, ignoredFailed}
+    case 'unavailable':
+      return {state: 'unavailable', text: `Payment check unavailable: ${result.reason ?? 'mainnet check unavailable'}.`, ignoredFailed}
     default:
       throw new Error('Payment server returned an unknown state.')
   }
@@ -492,6 +503,7 @@ export function setupVerifier(document, {
       result.message,
       result.fallback ? 'Compatibility verifier used for this browser.' : '',
       result.payment?.text ?? '',
+      result.payment?.ignoredFailed > 0 ? `${result.payment.ignoredFailed} failed attempts ignored` : '',
       result.paymentError ?? '',
       result.payment?.explorer ? `Explorer: ${result.payment.explorer}` : '',
       '',

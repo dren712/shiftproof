@@ -104,8 +104,11 @@ private suspend fun paymentStatus(invoice: Invoice, payTo: String) = withContext
         val status = conn.responseCode
         val stream = if (status in 200..299) conn.inputStream else conn.errorStream
         val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-        if (status !in 200..299) throw IllegalStateException(body.ifBlank { "Payment check unavailable ($status)" })
-        JSONObject(body)
+        val response = runCatching { JSONObject(body) }.getOrNull()
+        if (status !in 200..299 && response?.optString("state") != "unavailable") {
+            throw IllegalStateException(body.ifBlank { "Payment check unavailable ($status)" })
+        }
+        response ?: throw IllegalStateException("Payment server returned invalid JSON.")
     } finally { conn.disconnect() }
 }
 
@@ -206,6 +209,7 @@ class MainActivity : ComponentActivity() {
         var paymentState by remember { mutableStateOf(prefs.getString("paymentState", "none") ?: "none") }
         var paymentMissing by remember { mutableStateOf(prefs.getString("paymentMissing", null)) }
         var paymentSignature by remember { mutableStateOf(prefs.getString("paymentSignature", null)) }
+        var paymentIgnoredFailed by remember { mutableStateOf(0) }
         var clipboardMessage by remember { mutableStateOf("") }
         val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
         val idle = start == 0L
@@ -309,6 +313,7 @@ class MainActivity : ComponentActivity() {
                         end = stamp
                         close = value
                         reference = payReference
+                        paymentIgnoredFailed = 0
                         edit.putString("close", value.price.toPlainString())
                             .putLong("closeAt", value.time)
                             .putLong("end", stamp)
@@ -336,6 +341,10 @@ class MainActivity : ComponentActivity() {
             scope.launch {
                 try {
                     val response = paymentStatus(currentInvoice, recipient)
+                    val ignoredFailed = response.optInt("ignoredFailed", -1)
+                    if (ignoredFailed >= 0) {
+                        paymentIgnoredFailed = ignoredFailed
+                    }
                     when (response.optString("state")) {
                         "paid" -> {
                             paymentState = "paid"
@@ -352,8 +361,9 @@ class MainActivity : ComponentActivity() {
                                 .putString("paymentMissing", paymentMissing).remove("paymentSignature").apply()
                         }
                         "pending" -> paymentError = "Payment found, waiting for finalization. It is not paid yet."
-                        "none" -> paymentError = "No finalized payment found yet."
+                        "none" -> paymentError = "Not paid yet."
                         "refused" -> paymentError = "Payment refused: ${response.optString("reason", "transaction is not a valid SOL transfer.")}"
+                        "unavailable" -> paymentError = response.optString("reason", "Payment check unavailable.")
                         else -> paymentError = "The payment server returned an unknown state."
                     }
                 } catch (failure: Exception) {
@@ -548,6 +558,9 @@ class MainActivity : ComponentActivity() {
                         ) { Text(if (paymentLoading) "Checking payment…" else "Check payment") }
                         if (paymentError.isNotBlank()) {
                             Text(paymentError, color=if (paymentState=="paid") ink else MaterialTheme.colorScheme.error)
+                        }
+                        if (paymentIgnoredFailed > 0) {
+                            Text("$paymentIgnoredFailed failed attempts ignored", fontSize=14.sp)
                         }
                         if (clipboardMessage.isNotBlank()) Text(clipboardMessage)
                         val shared = sharedInvoice(signed)

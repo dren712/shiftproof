@@ -95,13 +95,14 @@ function validV2(pair) {
   }
 }
 
-function mockPayment(state = 'none') {
+function mockPayment(state = 'none', responseOptions = {}) {
   const calls = []
   return {
     calls,
-    fetchImpl: async (url, options) => {
-      calls.push({url, options})
-      return Response.json({state})
+    fetchImpl: async (url, requestOptions) => {
+      calls.push({url, options: requestOptions})
+      const result = typeof state === 'string' ? {state} : state
+      return Response.json(result, {status: responseOptions.status ?? 200})
     },
   }
 }
@@ -157,6 +158,28 @@ test('v2 schema recomputes total, opening and closing SOL, and exact lamports', 
   assert.equal(target.searchParams.get('cluster'), 'devnet')
   assert.equal(target.hash, '')
   assert.equal(target.searchParams.has('r'), false)
+})
+
+test('verifier shows ignored failed attempts and renders unavailable JSON responses', async () => {
+  const pair = keyPair()
+  const receipt = signedReceipt(validV2(pair).message, pair.privateKey)
+  const payment = mockPayment({state: 'none', ignoredFailed: 1})
+  const {document, fields, location} = verifierDocument()
+  setupVerifier(document, {location, fetchImpl: payment.fetchImpl})
+  fields.textarea.value = receipt
+  await fields['#verify'].onclick()
+  assert.match(fields.output.textContent, /Not paid yet\./)
+  assert.match(fields.output.textContent, /1 failed attempts ignored/)
+
+  const unavailable = await verifyReceipt(receipt, {
+    fetchImpl: async () => Response.json(
+      {state: 'unavailable', reason: 'mainnet check unavailable'},
+      {status: 503},
+    ),
+  })
+  assert.equal(unavailable.ok, true)
+  assert.equal(unavailable.payment.state, 'unavailable')
+  assert.match(unavailable.payment.text, /mainnet check unavailable/)
 })
 
 test('v2 VND totals use zero fraction digits and half-up before SOL conversion', async () => {
@@ -423,6 +446,7 @@ test('sample banner compares the full receipt, including the test-key signature'
   await fields['#sample'].onclick()
   assert.equal(fields.textarea.value, sample)
   assert.match(fields['#mode'].textContent, /Sample .*test key/)
+  assert.match(fields.output.textContent, /Not paid yet\./)
   assert.ok(requests.some(value => value === '/sample-receipt.txt'))
   fields.textarea.value = sample.replace('Job: Event photography', 'Job: Event photography extra')
   fields.textarea.oninput()

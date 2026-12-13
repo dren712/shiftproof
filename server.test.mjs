@@ -234,12 +234,12 @@ test('payment inputs require 32-byte base58 keys and positive integer lamports',
   }
 })
 
-test('mainnet payment checks refuse without an RPC URL', async () => {
+test('mainnet payment checks return unavailable JSON without an RPC URL', async () => {
   const response = await checkPayment({...paymentParams(11), cluster: 'mainnet'}, {
     fetchImpl: () => { throw Error('must not fetch') },
   })
   assert.equal(response.status, 503)
-  assert.equal(response.body, 'mainnet check unavailable')
+  assert.deepEqual(response.body, {state: 'unavailable', reason: 'mainnet check unavailable'})
 })
 
 test('mainnet payment checks use only the configured RPC URL', async () => {
@@ -248,20 +248,21 @@ test('mainnet payment checks use only the configured RPC URL', async () => {
     mainnetRpcUrl: 'https://rpc.example.invalid',
     fetchImpl: paymentFetch({seen}),
   })
-  assert.deepEqual(response.body, {state: 'none'})
+  assert.deepEqual(response.body, {state: 'none', ignoredFailed: 0})
   assert.equal(seen[0].url, 'https://rpc.example.invalid')
 })
 
-test('Worker payment route returns the missing-mainnet-RPC refusal', async () => {
+test('Worker payment route returns the missing-mainnet-RPC unavailable JSON', async () => {
   const response = await worker.fetch(
     new Request(`https://shiftproof.example/payment?reference=${key(26)}&payTo=${key(27)}&lamports=100&cluster=mainnet`),
     {},
   )
   assert.equal(response.status, 503)
-  assert.equal(await response.text(), 'mainnet check unavailable')
+  assert.equal(response.headers.get('content-type'), 'application/json')
+  assert.deepEqual(await response.json(), {state: 'unavailable', reason: 'mainnet check unavailable'})
 })
 
-test('Node /payment route returns the missing-mainnet-RPC refusal', async t => {
+test('Node /payment route returns the missing-mainnet-RPC unavailable JSON', async t => {
   const {spawn} = await import('node:child_process')
   const port = '18794'
   const child = spawn(process.execPath, ['server.mjs'], {
@@ -283,7 +284,8 @@ test('Node /payment route returns the missing-mainnet-RPC refusal', async t => {
     }
   }
   assert.equal(response.status, 503)
-  assert.equal(await response.text(), 'mainnet check unavailable')
+  assert.equal(response.headers.get('content-type'), 'application/json')
+  assert.deepEqual(await response.json(), {state: 'unavailable', reason: 'mainnet check unavailable'})
 })
 
 test('finalized native SOL transfer is paid and cached for ten minutes', async () => {
@@ -303,6 +305,7 @@ test('finalized native SOL transfer is paid and cached for ten minutes', async (
     lamports: '120',
     slot: 123,
     blockTime: 1700000000,
+    ignoredFailed: 0,
   })
   assert.equal(seen[0].url, 'https://api.devnet.solana.com')
   assert.equal(seen[1].request.params[1].commitment, 'finalized')
@@ -313,7 +316,7 @@ test('finalized native SOL transfer is paid and cached for ten minutes', async (
     fetchImpl: paymentFetch(),
     now: () => 601001,
   })
-  assert.deepEqual(expired.body, {state: 'none'})
+  assert.deepEqual(expired.body, {state: 'none', ignoredFailed: 0})
 })
 
 test('partial finalized SOL payment is short and reports the missing lamports', async () => {
@@ -325,7 +328,7 @@ test('partial finalized SOL payment is short and reports the missing lamports', 
       transactions: {[txSignature]: transferTransaction(params.reference, params.payTo, '30')},
     }),
   })
-  assert.deepEqual(response.body, {state: 'short', received: '30', missing: '70'})
+  assert.deepEqual(response.body, {state: 'short', received: '30', missing: '70', ignoredFailed: 0})
 })
 
 test('a confirmed but not finalized reference is pending', async () => {
@@ -333,37 +336,71 @@ test('a confirmed but not finalized reference is pending', async () => {
   const response = await checkPayment(params, {
     fetchImpl: paymentFetch({confirmed: [signatureEntry(signature(17))]}),
   })
-  assert.deepEqual(response.body, {state: 'pending'})
+  assert.deepEqual(response.body, {state: 'pending', ignoredFailed: 0})
 })
 
 test('no reference transaction is none', async () => {
   const response = await checkPayment(paymentParams(18), {fetchImpl: paymentFetch()})
-  assert.deepEqual(response.body, {state: 'none'})
+  assert.deepEqual(response.body, {state: 'none', ignoredFailed: 0})
 })
 
-test('failed transactions are refused', async () => {
+test('a failed transaction is ignored and counted when no payment succeeded', async () => {
   const params = paymentParams(19)
   const txSignature = signature(20)
   const response = await checkPayment(params, {
     fetchImpl: paymentFetch({
+      finalized: [{signature: txSignature, err: {InstructionError: [0, 'ProgramAccountNotFound']}}],
+    }),
+  })
+  assert.deepEqual(response.body, {state: 'none', ignoredFailed: 1})
+})
+
+test('a failed transaction does not override a full finalized payment', async () => {
+  const params = paymentParams(23)
+  const failedSignature = signature(24)
+  const paidSignature = signature(30)
+  const response = await checkPayment(params, {
+    fetchImpl: paymentFetch({
+      finalized: [
+        {signature: failedSignature, err: {InstructionError: [0, 'ProgramAccountNotFound']}},
+        signatureEntry(paidSignature),
+      ],
+      transactions: {[paidSignature]: transferTransaction(params.reference, params.payTo, '100')},
+    }),
+  })
+  assert.deepEqual(response.body, {
+    state: 'paid',
+    signature: paidSignature,
+    lamports: '100',
+    slot: 123,
+    blockTime: 1700000000,
+    ignoredFailed: 1,
+  })
+})
+
+test('failed transaction metadata is ignored and counted', async () => {
+  const params = paymentParams(31)
+  const txSignature = signature(32)
+  const response = await checkPayment(params, {
+    fetchImpl: paymentFetch({
       finalized: [signatureEntry(txSignature)],
       transactions: {[txSignature]: transferTransaction(params.reference, params.payTo, '100', {
-        err: {InstructionError: [0, 'InsufficientFunds']},
+        err: {InstructionError: [0, 'ProgramAccountNotFound']},
       })},
     }),
   })
-  assert.deepEqual(response.body, {state: 'refused', reason: 'failed transaction'})
+  assert.deepEqual(response.body, {state: 'none', ignoredFailed: 1})
 })
 
-test('failed signatures are refused even if the finalized transaction is unavailable', async () => {
-  const params = paymentParams(23)
-  const txSignature = signature(24)
+test('a confirmed failed transaction is ignored instead of reported pending', async () => {
+  const params = paymentParams(33)
   const response = await checkPayment(params, {
     fetchImpl: paymentFetch({
-      finalized: [{signature: txSignature, err: {InstructionError: [0, 'Failed']}}],
+      finalized: [],
+      confirmed: [{signature: signature(34), err: {InstructionError: [0, 'ProgramAccountNotFound']}}],
     }),
   })
-  assert.deepEqual(response.body, {state: 'refused', reason: 'failed transaction'})
+  assert.deepEqual(response.body, {state: 'none', ignoredFailed: 1})
 })
 
 test('SPL-token transfers are refused instead of treated as SOL', async () => {
@@ -375,5 +412,47 @@ test('SPL-token transfers are refused instead of treated as SOL', async () => {
       transactions: {[txSignature]: transferTransaction(params.reference, params.payTo, '100', {program: 'spl-token'})},
     }),
   })
-  assert.deepEqual(response.body, {state: 'refused', reason: 'SPL token transfer is not SOL'})
+  assert.deepEqual(response.body, {
+    state: 'refused',
+    reason: 'SPL token transfer is not SOL',
+    ignoredFailed: 0,
+  })
+})
+
+test('an SPL transfer without the reference does not cause refusal', async () => {
+  const params = paymentParams(35)
+  const txSignature = signature(36)
+  const transaction = transferTransaction(params.reference, params.payTo, '100', {program: 'spl-token'})
+  transaction.transaction.message.accountKeys[0] = key(37)
+  const response = await checkPayment(params, {
+    fetchImpl: paymentFetch({
+      finalized: [signatureEntry(txSignature)],
+      transactions: {[txSignature]: transaction},
+    }),
+  })
+  assert.deepEqual(response.body, {state: 'none', ignoredFailed: 0})
+})
+
+test('an SPL transaction with native SOL to the recipient is not refused', async () => {
+  const params = paymentParams(38)
+  const txSignature = signature(39)
+  const transaction = transferTransaction(params.reference, params.payTo, '100')
+  transaction.transaction.message.instructions.push({
+    program: 'spl-token',
+    parsed: {type: 'transfer', info: {destination: params.payTo, amount: '100'}},
+  })
+  const response = await checkPayment(params, {
+    fetchImpl: paymentFetch({
+      finalized: [signatureEntry(txSignature)],
+      transactions: {[txSignature]: transaction},
+    }),
+  })
+  assert.deepEqual(response.body, {
+    state: 'paid',
+    signature: txSignature,
+    lamports: '100',
+    slot: 123,
+    blockTime: 1700000000,
+    ignoredFailed: 0,
+  })
 })
