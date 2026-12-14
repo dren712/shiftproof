@@ -3,6 +3,21 @@ import assert from 'node:assert/strict'
 import {createRates} from './rates.mjs'
 import {checkPayment} from './payment.mjs'
 import worker from './worker.mjs'
+import {createServer} from 'node:http'
+import dispatch from './api/dispatch.mjs'
+
+test('hosted entry serves verifier assets and a query-bearing payment request', async () => {
+  const server = createServer(dispatch)
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  const base = `http://127.0.0.1:${server.address().port}/api/dispatch?__pathname=`
+  try {
+    const verifier = await fetch(base)
+    assert.equal(verifier.status, 200)
+    assert.match(verifier.headers.get('content-security-policy'), /script-src 'self'/)
+    assert.equal((await fetch(base + 'vendor/noble-ed25519-3.3.0/index.js')).status, 200)
+    assert.equal((await fetch(base + 'payment&cluster=bad')).status, 400)
+  } finally { server.close() }
+})
 
 const mark = (age, now = Date.now()) => ({
   solana: {

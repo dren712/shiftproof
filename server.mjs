@@ -1,5 +1,6 @@
 import {createServer} from 'node:http'
 import {readFile} from 'node:fs/promises'
+import {fileURLToPath} from 'node:url'
 import {createRates} from './rates.mjs'
 import {assetLinksForCertificate} from './assetlinks.mjs'
 import {checkPayment} from './payment.mjs'
@@ -20,7 +21,7 @@ const files = {
   ],
   '/sample-receipt.txt': ['text/plain; charset=utf-8', await file('sample-receipt.txt')],
 }
-createServer(async (req, res) => {
+export default async function handler(req, res) {
   if (req.method !== 'GET' && req.method !== 'HEAD') return res.writeHead(405).end()
   const path = req.url.split('?')[0]
   if (path === '/healthz') return res.writeHead(200, {'cache-control': 'no-store'}).end('ok')
@@ -64,4 +65,8 @@ createServer(async (req, res) => {
     'cache-control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
   }).end(json)
-}).listen(process.env.PORT || 8787)
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  createServer(handler).listen(process.env.PORT || 8787)
+}

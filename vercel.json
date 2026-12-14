@@ -1,0 +1,17 @@
+{
+  "framework": null,
+  "buildCommand": "mkdir -p .vercel-static && cp favicon.ico .vercel-static/",
+  "outputDirectory": ".vercel-static",
+  "functions": {
+    "api/dispatch.mjs": {
+      "includeFiles": "{verify.html,verify.mjs,favicon.ico,sample-receipt.txt,vendor/noble-ed25519-3.3.0/index.js}",
+      "maxDuration": 60
+    }
+  },
+  "routes": [
+    {
+      "src": "/(.*)",
+      "dest": "/api/dispatch?__pathname=$1"
+    }
+  ]
+}
