@@ -11,8 +11,8 @@ android {
         applicationId = "com.shiftproof"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
         val server = providers.gradleProperty("shiftServer").orElse("http://localhost:8787").get()
         val cluster = providers.gradleProperty("shiftCluster").orElse("devnet").get()
         require(server == "http://localhost:8787" || server.matches(Regex("https://[A-Za-z0-9.-]+")))

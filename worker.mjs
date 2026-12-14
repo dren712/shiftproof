@@ -2,6 +2,7 @@
 import {createRates} from './rates.mjs'
 import {assetLinksForCertificate} from './assetlinks.mjs'
 import {checkPayment} from './payment.mjs'
+import {checkGenesis} from './genesis.mjs'
 
 let rates
 export default {
@@ -9,6 +10,10 @@ export default {
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, {status: 405})
     const {pathname} = new URL(request.url)
     if (pathname === '/healthz') return new Response('ok', {headers: {'cache-control': 'no-store'}})
+    if (pathname === '/genesis') {
+      const {status, body} = await checkGenesis(new URL(request.url).searchParams.get('wallet'), {rpcUrl: env.SOLANA_RPC_URL})
+      return Response.json(body, {status, headers: {'cache-control': 'no-store'}})
+    }
     if (pathname === '/.well-known/assetlinks.json') {
       const assetLinks = assetLinksForCertificate(env.ANDROID_CERT_SHA256)
       return assetLinks

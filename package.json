@@ -23,5 +23,9 @@
   "version": "1.0.0",
   "engines": {
     "node": ">=22.9"
+  },
+  "dependencies": {
+    "@solana-mobile/skr-genesis-token": "1.0.1",
+    "@solana/kit": "5.5.1"
   }
 }

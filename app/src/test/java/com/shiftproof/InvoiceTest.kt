@@ -10,6 +10,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class InvoiceTest {
+    @Test fun storedNetworkOverridesReleaseDefault() {
+        assertEquals("devnet", shiftCluster("devnet"))
+        assertEquals("mainnet", shiftCluster("mainnet"))
+        assertEquals(BuildConfig.CLUSTER, shiftCluster("unknown"))
+    }
+
     private val wallet = Base58.encodeToString(ByteArray(32) { 3 })
     private val reference = Base58.encodeToString(ByteArray(32) { 5 })
     private val shift = Invoice(

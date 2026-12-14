@@ -4,6 +4,7 @@ import {fileURLToPath} from 'node:url'
 import {createRates} from './rates.mjs'
 import {assetLinksForCertificate} from './assetlinks.mjs'
 import {checkPayment} from './payment.mjs'
+import {checkGenesis} from './genesis.mjs'
 
 const rates = createRates({
   key: process.env.COINGECKO_API_KEY,
@@ -29,6 +30,10 @@ export default async function handler(req, res) {
   if (req.method !== 'GET' && req.method !== 'HEAD') return res.writeHead(405).end()
   const path = req.url.split('?')[0]
   if (path === '/healthz') return res.writeHead(200, {'cache-control': 'no-store'}).end('ok')
+  if (path === '/genesis') {
+    const {status, body} = await checkGenesis(new URL(req.url, 'http://localhost').searchParams.get('wallet'), {rpcUrl: process.env.SOLANA_RPC_URL})
+    return res.writeHead(status, {'content-type': 'application/json', 'cache-control': 'no-store'}).end(JSON.stringify(body))
+  }
   if (path === '/payment') {
     let response
     try {

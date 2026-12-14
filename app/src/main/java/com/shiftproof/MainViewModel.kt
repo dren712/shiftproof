@@ -30,17 +30,17 @@ data class WalletUiState(
 private class InvalidWalletSignatureException :
     Exception("The wallet returned an invalid signature. Try signing again.")
 
-class MainViewModel(application: Application) : AndroidViewModel(application) {
+class MainViewModel(application: Application, private val cluster: String) : AndroidViewModel(application) {
 
     val dialogs = SeekerConnectDialogState()
 
     private val seekerConnect = SeekerConnect(
         SeekerConnectConfig(
             identity = DappIdentity("Shiftproof", if (BuildConfig.SERVER.startsWith("https:")) BuildConfig.SERVER else "https://localhost", "favicon.ico"),
-            chain = "solana:${BuildConfig.CLUSTER}",
+            chain = "solana:$cluster",
         ),
         MwaSeekerLink(application),
-        SharedPreferencesAuthorizationCache(application),
+        SharedPreferencesAuthorizationCache(application, "shiftproof-wallet-$cluster"),
         dialogs,
     )
 
@@ -64,10 +64,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val storage = getApplication<Application>().getSharedPreferences("shift",0)
             check(
                 !storage.contains("signed") &&
+                    shiftCluster(storage.getString("cluster", "devnet")) == cluster &&
                     storage.getLong("end",0)==invoice.end &&
                     storage.getString("reference",null)==invoice.reference,
             )
-            val message = invoice.message(address, BuildConfig.CLUSTER)
+            val message = invoice.message(address, cluster)
             val bytes = message.encodeToByteArray()
             val signed = seekerConnect.signMessages(host, listOf(address), listOf(bytes)).single()
             // Wallets return either the bare signature or the message followed by it.
@@ -78,6 +79,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (!verifyEd25519Signature(address, bytes, signature)) throw InvalidWalletSignatureException()
             check(
                 storage.getLong("end",0)==invoice.end &&
+                    shiftCluster(storage.getString("cluster", "devnet")) == cluster &&
                     storage.getString("reference",null)==invoice.reference,
             )
             val receipt = "$message\nSignature: ${Base58.encodeToString(signature)}"

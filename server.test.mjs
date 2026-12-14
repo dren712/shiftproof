@@ -5,6 +5,16 @@ import {checkPayment} from './payment.mjs'
 import worker from './worker.mjs'
 import {createServer} from 'node:http'
 import dispatch from './api/dispatch.mjs'
+import {checkGenesis} from './genesis.mjs'
+
+test('Genesis check distinguishes absent membership from RPC unavailability', async () => {
+  const wallet = '11111111111111111111111111111111'
+  const rpcUrl = 'https://rpc.example.com'
+  assert.deepEqual(await checkGenesis('invalid', {rpcUrl}), {status: 400, body: {state: 'invalid'}})
+  assert.equal((await checkGenesis(wallet, {rpcUrl, lookup: async (_, owner) => owner === wallet})).body.state, 'holder')
+  assert.equal((await checkGenesis(wallet, {rpcUrl, lookup: async () => false})).body.state, 'not_found')
+  assert.equal((await checkGenesis(wallet, {rpcUrl, lookup: async () => { throw Error('RPC down') }})).body.state, 'unavailable')
+})
 
 test('hosted entry serves verifier assets and a query-bearing payment request', async () => {
   const server = createServer(dispatch)

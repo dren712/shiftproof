@@ -26,6 +26,8 @@ private val base58Pattern = Regex("[1-9A-HJ-NP-Za-km-z]{32,44}")
 val MAX_SOLANA_LAMPORTS = BigInteger("18446744073709551615")
 const val INVOICE_REFERENCE_PREF = "reference"
 
+fun shiftCluster(saved: String?): String = saved?.takeIf { it == "devnet" || it == "mainnet" } ?: BuildConfig.CLUSTER
+
 fun newInvoiceReference(random: SecureRandom = SecureRandom()): String =
     Base58.encodeToString(ByteArray(32).also(random::nextBytes))
 

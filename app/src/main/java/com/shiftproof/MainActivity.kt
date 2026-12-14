@@ -44,6 +44,8 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.MultiFormatWriter
@@ -93,10 +95,10 @@ private suspend fun rate(unit: String) = withContext(Dispatchers.IO) {
     } finally { conn.disconnect() }
 }
 
-private suspend fun paymentStatus(invoice: Invoice, payTo: String) = withContext(Dispatchers.IO) {
+private suspend fun paymentStatus(invoice: Invoice, payTo: String, cluster: String) = withContext(Dispatchers.IO) {
     fun query(value: String) = java.net.URLEncoder.encode(value, StandardCharsets.UTF_8.name())
     val target = "${BuildConfig.SERVER}/payment?reference=${query(invoice.reference)}" +
-        "&payTo=${query(payTo)}&lamports=${invoice.lamports}&cluster=${BuildConfig.CLUSTER}"
+        "&payTo=${query(payTo)}&lamports=${invoice.lamports}&cluster=$cluster"
     val conn = URL(target).openConnection() as HttpURLConnection
     try {
         conn.requestMethod = "GET"
@@ -117,6 +119,26 @@ private suspend fun paymentStatus(invoice: Invoice, payTo: String) = withContext
 private fun solanaPayLink(invoice: Invoice, payTo: String) =
     "solana:$payTo?amount=${invoice.due.toPlainString()}&reference=${invoice.reference}" +
         "&label=Shiftproof&message=${Uri.encode(invoice.job)}"
+
+private suspend fun genesisStatus(wallet: String): String = withContext(Dispatchers.IO) {
+    val connection = URL("${BuildConfig.SERVER}/genesis?wallet=${Uri.encode(wallet)}").openConnection() as HttpURLConnection
+    try {
+        connection.instanceFollowRedirects = false
+        connection.connectTimeout = 8000
+        connection.readTimeout = 10000
+        if (connection.responseCode != 200) return@withContext "Check unavailable"
+        val body = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+        when (body.optString("state")) {
+            "holder" -> "Found in connected wallet"
+            "not_found" -> "Not found in connected wallet"
+            else -> "Check unavailable"
+        }
+    } catch (failure: java.io.IOException) {
+        "Check unavailable"
+    } catch (failure: org.json.JSONException) {
+        "Check unavailable"
+    } finally { connection.disconnect() }
+}
 
 private fun verifierLink(receipt: String): String {
     val encoded = Base64.getUrlEncoder().withoutPadding().encodeToString(receipt.toByteArray(StandardCharsets.UTF_8))
@@ -167,11 +189,21 @@ class MainActivity : ComponentActivity() {
                 lightColorScheme(primary=ink, background=paper, onBackground=ink, surface=paper, onSurface=ink)
             }
             MaterialTheme(colorScheme = colors) {
-                val vm: MainViewModel = viewModel()
+                val settings = remember { getSharedPreferences("settings", 0) }
+                val shift = remember { getSharedPreferences("shift", 0) }
+                var cluster by remember {
+                    mutableStateOf(shiftCluster(if (shift.getLong("start", 0L) > 0L)
+                        shift.getString("cluster", "devnet") else settings.getString("cluster", null)))
+                }
+                val factory = remember(cluster) { viewModelFactory { initializer { MainViewModel(application, cluster) } } }
+                val vm: MainViewModel = viewModel(key = "wallet-$cluster", factory = factory)
                 val state by vm.uiState.collectAsStateWithLifecycle()
                 var version by remember { mutableIntStateOf(0) }
                 CompositionLocalProvider(LocalContentColor provides colors.onBackground) {
-                    key(version) { Shift(vm, state) { version++ } }
+                    key(version, cluster) { Shift(vm, state, cluster, {
+                        settings.edit().putString("cluster", it).apply()
+                        cluster = it
+                    }) { version++ } }
                 }
                 SeekerConnectDialogs(vm.dialogs)
             }
@@ -190,7 +222,7 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun Shift(vm: MainViewModel, state: WalletUiState, reset: () -> Unit) {
+    private fun Shift(vm: MainViewModel, state: WalletUiState, cluster: String, selectCluster: (String) -> Unit, reset: () -> Unit) {
         val foreground = MaterialTheme.colorScheme.onBackground
         val prefs = remember { getSharedPreferences("shift", 0) }
         val scope = rememberCoroutineScope()
@@ -235,6 +267,7 @@ class MainActivity : ComponentActivity() {
         val enabled = !state.isLoading && !loading && !paymentLoading
         val signed = prefs.getString("signed", null)
         val address = state.address
+        var genesis by remember(address) { mutableStateOf<String?>(null) }
         val payTo = prefs.getString("payTo", null) ?: address
         val elapsed = if (idle) 0L else ((if (done) end else clock) - start).coerceAtLeast(0)
         val amount = hourly.toBigDecimalOrNull()?.let { runCatching { localTotal(it, elapsed, unit) }.getOrNull() }
@@ -321,6 +354,7 @@ class MainActivity : ComponentActivity() {
                             .putString("job", cleanJob)
                             .putString("billTo", cleanBillTo)
                             .putString("unit", unit)
+                            .putString("cluster", cluster)
                             .putString("hourly", hourly)
                             .putLong("start", stamp)
                         edit.apply()
@@ -358,7 +392,7 @@ class MainActivity : ComponentActivity() {
             paymentError = ""
             scope.launch {
                 try {
-                    val response = paymentStatus(currentInvoice, recipient)
+                    val response = paymentStatus(currentInvoice, recipient, cluster)
                     val ignoredFailed = response.optInt("ignoredFailed", -1)
                     if (ignoredFailed >= 0) {
                         paymentIgnoredFailed = ignoredFailed
@@ -407,10 +441,17 @@ class MainActivity : ComponentActivity() {
             }
             Text(
                 if (BuildConfig.SERVER.startsWith("http:")) "Local demo · requires a linked rate server"
-                else "${BuildConfig.CLUSTER} · signed messages and SOL payments",
+                else "$cluster · signed messages and SOL payments",
                 fontSize=13.sp,
                 color=foreground,
             )
+            if (idle && BuildConfig.SERVER.startsWith("https:")) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected=cluster=="mainnet", enabled=enabled, onClick={selectCluster("mainnet")}, label={Text("Mainnet")})
+                    FilterChip(selected=cluster=="devnet", enabled=enabled, onClick={selectCluster("devnet")}, label={Text("Devnet")})
+                }
+                if (cluster == "mainnet") Text("Payment requests use real SOL. Switch to Devnet to practice.", fontSize=13.sp)
+            }
             if (idle) Text(
                 "Track a job in local currency. Send a signed SOL invoice.",
                 fontSize=22.sp,
@@ -452,13 +493,23 @@ class MainActivity : ComponentActivity() {
                 LinearProgressIndicator(modifier=Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite })
             }
             address?.let { wallet ->
+                if (cluster == "mainnet") {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Seeker Genesis Token", fontSize=13.sp)
+                        TextButton(enabled=genesis != "Checking…", onClick={
+                            genesis = "Checking…"
+                            scope.launch { genesis = genesisStatus(wallet) }
+                        }) { Text(if (genesis == null) "Check" else "Check again") }
+                    }
+                    genesis?.let { Text(it, fontSize=13.sp, modifier=Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+                }
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement=Arrangement.SpaceBetween,
                     verticalAlignment=Alignment.CenterVertically,
                 ) {
                     TextButton(onClick={
-                        uri.openUri("https://explorer.solana.com/address/$wallet" + if (BuildConfig.CLUSTER == "devnet") "?cluster=devnet" else "")
+                        uri.openUri("https://explorer.solana.com/address/$wallet" + if (cluster == "devnet") "?cluster=devnet" else "")
                     }) { Text("Wallet ${wallet.take(4)}…${wallet.takeLast(4)} ↗") }
                     TextButton(onClick={
                         val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
@@ -572,9 +623,9 @@ class MainActivity : ComponentActivity() {
                             ) { Text("Copy payment link") }
                         }
                         if (paymentState == "paid") {
-                            Text("PAID · finalized on ${BuildConfig.CLUSTER}.", fontWeight=FontWeight.Bold, color=foreground)
+                            Text("PAID · finalized on $cluster.", fontWeight=FontWeight.Bold, color=foreground)
                             paymentSignature?.let { signature ->
-                                TextButton(onClick={uri.openUri(explorerTransaction(BuildConfig.CLUSTER, signature))}) {
+                                TextButton(onClick={uri.openUri(explorerTransaction(cluster, signature))}) {
                                     Text("View transaction on Solana Explorer ↗")
                                 }
                             }
@@ -623,7 +674,7 @@ class MainActivity : ComponentActivity() {
                     } else if (invoice.lamports > MAX_SOLANA_LAMPORTS) {
                         Text("This invoice exceeds Solana's maximum lamport amount. Reduce the rate or shift duration.")
                     } else if (invoice.due.signum()>0) {
-                        Text(invoice.message(address, BuildConfig.CLUSTER), fontFamily=FontFamily.Monospace, fontSize=12.sp)
+                        Text(invoice.message(address, cluster), fontFamily=FontFamily.Monospace, fontSize=12.sp)
                         Button(
                             onClick={vm.signInvoice(this@MainActivity, invoice)},
                             enabled=enabled,
