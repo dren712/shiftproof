@@ -6,6 +6,8 @@ Built during Long Tail in December 2026 from the **official Kotlin Compose minim
 
 ## Local demo
 
+**Try the signed Android build:** [Download the Shiftproof v1.0.0 APK](https://github.com/dren712/shiftproof/releases/download/v1.0.0/app-release.apk). It uses Solana devnet and the [public verifier](https://shiftproof-long-tail.vercel.app); no localhost or `adb reverse` setup is needed.
+
 1. Install Node 22.9+, Android SDK platform 37, build-tools 37, JDK 21 and adb. Set `ANDROID_HOME` and `JAVA_HOME`. `npm start` serves `/rates`, `/payment`, and the verification page on port 8787. `.env.example` documents optional server settings. No key is required for the public CoinGecko endpoint.
 2. Start an Android emulator (API 35 recommended) with a compatible wallet, e.g. [Solana Mobile Fake Wallet](https://github.com/solana-mobile/mobile-wallet-adapter/releases) for testing. Run `adb reverse tcp:8787 tcp:8787`, keeping the server running. **The local debug APK needs this step.**
 3. Build and install with `./gradlew installDebug` or `adb install -r Shiftproof-local.apk` if using the supplied APK. `npm test` runs the verifier and invoice tests.
