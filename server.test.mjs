@@ -14,6 +14,9 @@ test('hosted entry serves verifier assets and a query-bearing payment request', 
     const verifier = await fetch(base)
     assert.equal(verifier.status, 200)
     assert.match(verifier.headers.get('content-security-policy'), /script-src 'self'/)
+    assert.match(verifier.headers.get('content-security-policy'), /font-src 'self'/)
+    assert.match((await fetch(base + 'verifier.css')).headers.get('content-type'), /^text\/css/)
+    assert.equal((await fetch(base + 'inter-latin.woff2')).headers.get('content-type'), 'font/woff2')
     assert.equal((await fetch(base + 'vendor/noble-ed25519-3.3.0/index.js')).status, 200)
     assert.equal((await fetch(base + 'payment&cluster=bad')).status, 400)
   } finally { server.close() }

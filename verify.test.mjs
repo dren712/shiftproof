@@ -189,13 +189,18 @@ test('only a finalized payment shows a clickable Solana Explorer URL', async () 
   const receipt = signedReceipt(validV2(pair).message, pair.privateKey)
   const signature = base58(new Uint8Array(64).fill(9))
   const {document, fields, location} = verifierDocument()
+  const stage = {dataset: {stage: 'paid'}, setAttribute(key, value) { this[key] = value }, removeAttribute(key) { delete this[key] }}
+  fields['.payment-flow'] = {hidden: true, querySelectorAll: () => [stage]}
   setupVerifier(document, {location, fetchImpl: mockPayment({state: 'paid', lamports: '100', signature}).fetchImpl})
   fields.textarea.value = receipt
   await fields['#verify'].onclick()
   assert.equal(fields['#payment-explorer'].hidden, false)
   assert.equal(fields['#payment-explorer'].href, `https://explorer.solana.com/tx/${signature}?cluster=devnet`)
+  assert.equal(fields['.payment-flow'].hidden, false)
+  assert.equal(stage['aria-current'], 'step')
   fields.textarea.oninput()
   assert.equal(fields['#payment-explorer'].hidden, true)
+  assert.equal(fields['.payment-flow'].hidden, true)
 })
 
 test('v2 VND totals use zero fraction digits and half-up before SOL conversion', async () => {

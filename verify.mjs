@@ -485,9 +485,19 @@ export function setupVerifier(document, {
   const sampleButton = document.querySelector('#sample')
   const output = document.querySelector('output')
   const paymentExplorer = document.querySelector('#payment-explorer')
+  const paymentFlow = document.querySelector('.payment-flow')
   const mode = document.querySelector('#mode')
   let generation = 0
   let sampleReceipt = null
+  const setState = (state, payment = null) => {
+    output.setAttribute?.('data-state', state)
+    if (!paymentFlow) return
+    for (const step of paymentFlow.querySelectorAll('[data-stage]')) {
+      if (step.dataset.stage === payment) step.setAttribute('aria-current', 'step')
+      else step.removeAttribute('aria-current')
+    }
+    paymentFlow.hidden = !payment
+  }
 
   const updateMode = () => {
     mode.textContent = sampleReceipt !== null && textarea.value === sampleReceipt
@@ -497,6 +507,7 @@ export function setupVerifier(document, {
   const display = (result, request) => {
     if (request !== generation) return
     if (!result.ok) {
+      setState('refused')
       output.textContent = result.message
       return
     }
@@ -512,6 +523,7 @@ export function setupVerifier(document, {
       result.invoice.billTo ? `Bill to: ${result.invoice.billTo}` : '',
     ].filter(Boolean)
     output.textContent = status.join('\n')
+    setState('verified', ['none', 'pending', 'paid', 'short'].includes(result.payment?.state) ? result.payment.state : null)
     if (paymentExplorer && result.payment?.explorer) {
       paymentExplorer.href = result.payment.explorer
       paymentExplorer.hidden = false
@@ -520,8 +532,10 @@ export function setupVerifier(document, {
 
   verifyButton.onclick = async () => {
     const request = ++generation
+    setState('checking')
     if (paymentExplorer) paymentExplorer.hidden = true
     if (!textarea.value) {
+      setState('refused')
       output.textContent = 'Paste the complete signed invoice, or try the sample.'
       textarea.focus()
       return
@@ -536,7 +550,10 @@ export function setupVerifier(document, {
         file: photoInput.files?.[0] ?? null,
       }), request)
     } catch (error) {
-      if (request === generation) output.textContent = `Verification unavailable: ${error.message ?? 'unexpected error'}`
+      if (request === generation) {
+        setState('refused')
+        output.textContent = `Verification unavailable: ${error.message ?? 'unexpected error'}`
+      }
     } finally {
       if (request === generation) verifyButton.disabled = false
     }
@@ -554,18 +571,33 @@ export function setupVerifier(document, {
       updateMode()
       return verifyButton.onclick()
     } catch (error) {
+      setState('refused')
       output.textContent = `Sample unavailable: ${error.message ?? 'network error'}`
     }
   }
 
   for (const element of [textarea, photoInput]) element.oninput = () => {
     generation++
+    setState('idle')
     verifyButton.disabled = false
     output.textContent = ''
     if (paymentExplorer) paymentExplorer.hidden = true
     updateMode()
   }
   const fragment = readReceiptFragment(location?.hash)
+  const upload = document.querySelector('.upload')
+  upload?.addEventListener('dragover', event => {
+    if (event.dataTransfer.types.includes('Files')) event.preventDefault()
+  })
+  upload?.addEventListener('drop', event => {
+    event.preventDefault()
+    const file = event.dataTransfer.files[0]
+    if (!file?.type.startsWith('image/')) return
+    const selection = new DataTransfer()
+    selection.items.add(file)
+    photoInput.files = selection.files
+    photoInput.oninput()
+  })
   if (fragment !== null) textarea.value = fragment
   updateMode()
 }

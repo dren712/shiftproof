@@ -4,64 +4,59 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self' data: blob:; base-uri 'none'; form-action 'none'; object-src 'none'">
   <title>Shiftproof · Verify an invoice</title>
   <meta name="description" content="Verify the wallet signature, invoice arithmetic and finalized Solana Pay status of a Shiftproof invoice.">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Shiftproof · Verify an invoice">
   <meta property="og:description" content="Check a signed SOL invoice before you pay. No wallet required.">
-  <meta property="og:image" content="/og-image.png">
+  <meta property="og:image" content="https://shiftproof-long-tail.vercel.app/og-image.png">
   <link rel="icon" href="/favicon.ico">
-  <style>
-    :root{color-scheme:light;--bg:#f1f5ef;--surface:#fbfcf7;--ink:#193a30;--soft:#51675d;--line:#9bb2a5;--accent:#174b3c;--action-ink:#fff;--focus:#9b431f}
-    @media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#101f19;--surface:#1b2b23;--ink:#edf7eb;--soft:#b4cabc;--line:#688776;--accent:#cef884;--action-ink:#183027;--focus:#fbbf8f}}
-    *{box-sizing:border-box}
-    body{font:17px/1.55 system-ui;color:var(--ink);background:var(--bg);margin:0}
-    main,footer{width:min(100% - 32px,720px);margin:auto}
-    header{padding:clamp(25px,6vw,60px) 0 20px}
-    header p{margin:0;color:var(--soft)}
-    h1{font-size:clamp(32px,7vw,56px);letter-spacing:-.045em;line-height:1.03;margin:8px 0 12px;text-wrap:balance}
-    section{padding:clamp(16px,4vw,28px);background:var(--surface);border:1px solid var(--line);border-radius:18px}
-    label{display:block;font-weight:650;margin:12px 0 4px}
-    textarea,button{display:block;padding:12px;border:1px solid var(--line);border-radius:10px}
-    textarea{width:100%;margin:0;font:16px/1.5 ui-monospace,monospace;color:var(--ink);background:var(--bg);resize:vertical}
-    button{background:var(--accent);color:var(--action-ink);border-color:var(--accent);font:650 16px system-ui;min-height:44px;cursor:pointer}
-    button:disabled{opacity:.7}
-    :focus-visible{outline:3px solid var(--focus);outline-offset:3px}
-    input{max-width:100%;min-height:44px}
-    .actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
-    #sample{background:transparent;color:var(--ink)}
-    #mode{font-size:14px;font-weight:650;margin:0;color:var(--accent)}
-    output:not(:empty){display:block;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:16px;padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
-    a{color:inherit;text-underline-offset:3px}
-    small{display:block;margin:14px 0 24px;color:var(--soft)}
-    @media(max-width:480px){body{font-size:16px}textarea{height:140px}.actions button{flex:1 1 100%}}
-  </style>
+  <link rel="stylesheet" href="/verifier.css">
 </head>
 <body>
-  <main>
-    <header>
-      <strong>SHIFTPROOF / CLIENT COPY</strong>
-      <h1>Verify a signed invoice</h1>
-      <p>Check who signed the shift, how the SOL amount was calculated, and whether payment finalized. The invoice text and photo stay in your browser.</p>
-    </header>
-    <section aria-label="Invoice checker">
+  <a class="skip" href="#invoice">Skip to invoice checker</a>
+  <header class="top">
+    <nav class="shell" aria-label="Shiftproof">
+      <a class="brand" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9"/><path d="m17 6-7 11h6l-1 9 7-12h-6z"/></svg> Shiftproof</a>
+      <div class="nav-meta"><span class="pill"><i></i> Devnet demo</span><a class="nav-link" href="https://github.com/dren712/shiftproof/releases/tag/v1.0.0">Get Android app ↗</a></div>
+    </nav>
+  </header>
+  <main class="shell">
+    <div class="hero">
+      <div class="eyebrow"><span></span> CLIENT WORKSPACE</div>
+      <h1>Verify a signed <em>SOL invoice.</em></h1>
+      <p>Check the wallet signature, the quoted SOL amount, and whether payment finalized. No wallet connection needed.</p>
+    </div>
+    <div class="workspace">
+    <section class="panel" aria-labelledby="checker-title">
+      <div class="panel-head"><div><h2 id="checker-title">Invoice checker</h2><p>Paste the complete signed text from Shiftproof.</p></div><span class="privacy">LOCAL CHECK</span></div>
       <p id="mode" role="status">Local verification · no wallet required</p>
       <label for="invoice">Signed invoice</label>
-      <textarea id="invoice" rows="7" placeholder="Shiftproof v2…"></textarea>
-      <label for="original-photo">Original work photo (optional)</label>
-      <input id="original-photo" type="file" accept="image/*">
+      <textarea id="invoice" rows="5" placeholder="Shiftproof v2…" spellcheck="false"></textarea>
+      <label for="original-photo">Original work photo <span>Optional</span></label>
+      <div class="upload"><input id="original-photo" type="file" accept="image/*" aria-describedby="photo-help"><small id="photo-help">Drop an image here. It stays in this browser.</small></div>
       <div class="actions">
         <button id="verify" type="button">Check signature and payment</button>
         <button id="sample" type="button">Try a signed sample</button>
       </div>
       <output aria-live="polite"></output>
+      <ol class="payment-flow" aria-label="Payment stages" hidden>
+        <li data-stage="none">Awaiting payment</li><li data-stage="pending">Confirming</li><li data-stage="paid">Finalized</li><li data-stage="short">Short payment</li>
+      </ol>
       <a id="payment-explorer" target="_blank" rel="noopener" hidden>View payment on Solana Explorer ↗</a>
     </section>
+    <aside class="panel guide" aria-labelledby="guide-title">
+      <div class="eyebrow"><span></span> SIGNED SAMPLE</div>
+      <h2 id="guide-title">What does a shift cost in SOL?</h2>
+      <div class="sample-amount">0.086062718 <span>SOL</span></div>
+      <p>A fictional <strong>$4.94</strong> shift priced at the closing CoinGecko mark. Try the signed sample to inspect it.</p>
+      <div class="checks"><p><b>01</b> Wallet signature</p><p><b>02</b> Invoice arithmetic</p><p><b>03</b> Solana payment status</p></div>
+    </aside>
+    </div>
+    <details class="limits"><summary>What verification proves</summary><p>A signature binds a wallet key to the text; it does not prove identity, hours, or that work happened. The closing mark can be up to five minutes old. A v2 payment check sends only the reference, recipient, amount, and cluster, never the receipt text or photo. Finality is not an anti-replay guarantee.</p></details>
   </main>
-  <footer><small>
-    A signature binds a wallet key to the exact text; it does not prove identity, hours, or that work happened. Payment status is a live finalized-chain check, not an anti-replay guarantee. The closing CoinGecko mark can be up to 5 minutes old. For v2 payment checks, this page sends only the reference, recipient, amount, and cluster—not the receipt text or fragment. Confirm the wallet separately. Rates by <a href="https://www.coingecko.com/en/api">CoinGecko API</a>.
-  </small></footer>
+  <footer class="shell"><span>Rates by <a href="https://www.coingecko.com/en/api">CoinGecko API</a></span><div><a href="https://github.com/dren712/shiftproof">GitHub ↗</a><a href="https://solana.com">Solana ↗</a></div></footer>
   <script type="module" src="/verify.mjs"></script>
 </body>
 </html>

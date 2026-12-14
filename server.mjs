@@ -13,6 +13,9 @@ const assetLinks = assetLinksForCertificate(process.env.ANDROID_CERT_SHA256)
 const file = name => readFile(new URL(name, import.meta.url)).catch(() => null)
 const files = {
   '/': ['text/html; charset=utf-8', await file('verify.html')],
+  '/verifier.css': ['text/css; charset=utf-8', await file('verifier.css')],
+  '/inter-latin.woff2': ['font/woff2', await file('inter-latin.woff2')],
+  '/INTER-OFL.txt': ['text/plain; charset=utf-8', await file('INTER-OFL.txt')],
   '/favicon.ico': ['image/x-icon', await file('favicon.ico')],
   '/og-image.png': ['image/png', await file('og-image.png')],
   '/verify.mjs': ['text/javascript; charset=utf-8', await file('verify.mjs')],
@@ -55,7 +58,7 @@ export default async function handler(req, res) {
       'Referrer-Policy': 'no-referrer',
     }
     if (path === '/') headers['Content-Security-Policy'] =
-      "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'"
+      "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self' data: blob:; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'"
     return res.writeHead(200, headers).end(body)
   }
   if (path !== '/rates') return res.writeHead(404).end()
