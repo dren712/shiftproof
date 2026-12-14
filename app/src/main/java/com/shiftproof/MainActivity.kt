@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -146,13 +147,16 @@ private fun explorerTransaction(cluster: String, signature: String) =
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
         val saved = getSharedPreferences("shift", 0)
         if (saved.getLong("start", 0L) > 0L && saved.getLong("end", 0L) == 0L) {
             startShiftNotification(saved.getString("job", "Active shift")!!, saved.getLong("start", 0L))
         }
         setContent {
             val dark = isSystemInDarkTheme()
+            SideEffect {
+                val barStyle = if (dark) SystemBarStyle.dark(0) else SystemBarStyle.light(0, 0)
+                enableEdgeToEdge(barStyle, barStyle)
+            }
             val colors = if (dark) {
                 darkColorScheme(
                     primary=lime, onPrimary=ink, background=Color(0xff101f19),
@@ -166,7 +170,9 @@ class MainActivity : ComponentActivity() {
                 val vm: MainViewModel = viewModel()
                 val state by vm.uiState.collectAsStateWithLifecycle()
                 var version by remember { mutableIntStateOf(0) }
-                key(version) { Shift(vm, state) { version++ } }
+                CompositionLocalProvider(LocalContentColor provides colors.onBackground) {
+                    key(version) { Shift(vm, state) { version++ } }
+                }
                 SeekerConnectDialogs(vm.dialogs)
             }
         }
