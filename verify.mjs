@@ -484,6 +484,7 @@ export function setupVerifier(document, {
   const verifyButton = document.querySelector('#verify')
   const sampleButton = document.querySelector('#sample')
   const output = document.querySelector('output')
+  const paymentExplorer = document.querySelector('#payment-explorer')
   const mode = document.querySelector('#mode')
   let generation = 0
   let sampleReceipt = null
@@ -505,17 +506,21 @@ export function setupVerifier(document, {
       result.payment?.text ?? '',
       result.payment?.ignoredFailed > 0 ? `${result.payment.ignoredFailed} failed attempts ignored` : '',
       result.paymentError ?? '',
-      result.payment?.explorer ? `Explorer: ${result.payment.explorer}` : '',
       '',
       `Version ${result.invoice.version} · ${result.invoice.currency} ${result.invoice.total} · ${result.invoice.due} SOL`,
       `Job: ${result.invoice.job}`,
       result.invoice.billTo ? `Bill to: ${result.invoice.billTo}` : '',
     ].filter(Boolean)
     output.textContent = status.join('\n')
+    if (paymentExplorer && result.payment?.explorer) {
+      paymentExplorer.href = result.payment.explorer
+      paymentExplorer.hidden = false
+    }
   }
 
   verifyButton.onclick = async () => {
     const request = ++generation
+    if (paymentExplorer) paymentExplorer.hidden = true
     if (!textarea.value) {
       output.textContent = 'Paste the complete signed invoice, or try the sample.'
       textarea.focus()
@@ -557,6 +562,7 @@ export function setupVerifier(document, {
     generation++
     verifyButton.disabled = false
     output.textContent = ''
+    if (paymentExplorer) paymentExplorer.hidden = true
     updateMode()
   }
   const fragment = readReceiptFragment(location?.hash)

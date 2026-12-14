@@ -6,39 +6,62 @@
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; base-uri 'none'; form-action 'none'; object-src 'none'">
   <title>Shiftproof · Verify an invoice</title>
+  <meta name="description" content="Verify the wallet signature, invoice arithmetic and finalized Solana Pay status of a Shiftproof invoice.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Shiftproof · Verify an invoice">
+  <meta property="og:description" content="Check a signed SOL invoice before you pay. No wallet required.">
+  <meta property="og:image" content="/og-image.png">
+  <link rel="icon" href="/favicon.ico">
   <style>
-    body{font:18px/1.5 system-ui;color:#16352f;background:#faf7ed;margin:6vh auto;padding:16px;max-width:700px}
-    h1{font-size:44px;letter-spacing:-2px;line-height:1.1;margin:12px 0}
-    textarea,button{display:block;padding:16px;border:1px solid #16352f;border-radius:12px}
-    textarea{box-sizing:border-box;width:100%;margin:20px 0;font-size:16px}
-    button{background:#16352f;color:white;font:bold 17px system-ui}
+    :root{color-scheme:light;--bg:#f1f5ef;--surface:#fbfcf7;--ink:#193a30;--soft:#51675d;--line:#9bb2a5;--accent:#174b3c;--action-ink:#fff;--focus:#9b431f}
+    @media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#101f19;--surface:#1b2b23;--ink:#edf7eb;--soft:#b4cabc;--line:#688776;--accent:#cef884;--action-ink:#183027;--focus:#fbbf8f}}
+    *{box-sizing:border-box}
+    body{font:17px/1.55 system-ui;color:var(--ink);background:var(--bg);margin:0}
+    main,footer{width:min(100% - 32px,720px);margin:auto}
+    header{padding:clamp(25px,6vw,60px) 0 20px}
+    header p{margin:0;color:var(--soft)}
+    h1{font-size:clamp(32px,7vw,56px);letter-spacing:-.045em;line-height:1.03;margin:8px 0 12px;text-wrap:balance}
+    section{padding:clamp(16px,4vw,28px);background:var(--surface);border:1px solid var(--line);border-radius:18px}
+    label{display:block;font-weight:650;margin:12px 0 4px}
+    textarea,button{display:block;padding:12px;border:1px solid var(--line);border-radius:10px}
+    textarea{width:100%;margin:0;font:16px/1.5 ui-monospace,monospace;color:var(--ink);background:var(--bg);resize:vertical}
+    button{background:var(--accent);color:var(--action-ink);border-color:var(--accent);font:650 16px system-ui;min-height:44px;cursor:pointer}
     button:disabled{opacity:.7}
-    button:focus-visible,textarea:focus-visible,input:focus-visible{outline:3px solid #ab4918;outline-offset:3px}
+    :focus-visible{outline:3px solid var(--focus);outline-offset:3px}
     input{max-width:100%;min-height:44px}
-    .actions{display:flex;gap:12px;flex-wrap:wrap}
-    #sample{background:transparent;color:#16352f}
-    #mode{font-size:15px;margin:14px 0 0}
-    output{display:block;white-space:pre-wrap;overflow-wrap:anywhere;padding:20px 0}
-    a{color:inherit}
-    small{display:block;margin-top:16px}
-    @media(max-width:480px){body{margin:12px auto;font-size:16px}h1{font-size:34px}textarea{height:190px}}
+    .actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+    #sample{background:transparent;color:var(--ink)}
+    #mode{font-size:14px;font-weight:650;margin:0;color:var(--accent)}
+    output:not(:empty){display:block;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:16px;padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+    a{color:inherit;text-underline-offset:3px}
+    small{display:block;margin:14px 0 24px;color:var(--soft)}
+    @media(max-width:480px){body{font-size:16px}textarea{height:140px}.actions button{flex:1 1 100%}}
   </style>
 </head>
 <body>
-  <strong>SHIFTPROOF / CLIENT COPY</strong>
-  <h1>Who signed this shift?</h1>
-  Check the wallet signature and invoice arithmetic before you pay. Paste the whole invoice and optionally add the original work photo. Receipt text and photos stay in this browser.
-  <p id="mode" role="status">Local verification · no wallet required</p>
-  <textarea rows="10" aria-label="Signed invoice" placeholder="Shiftproof v2…"></textarea>
-  <input type="file" accept="image/*" aria-label="Original photo">
-  <div class="actions">
-    <button id="verify" type="button">Check signature and payment</button>
-    <button id="sample" type="button">Try a signed sample</button>
-  </div>
-  <output aria-live="polite"></output>
-  <small>
+  <main>
+    <header>
+      <strong>SHIFTPROOF / CLIENT COPY</strong>
+      <h1>Verify a signed invoice</h1>
+      <p>Check who signed the shift, how the SOL amount was calculated, and whether payment finalized. The invoice text and photo stay in your browser.</p>
+    </header>
+    <section aria-label="Invoice checker">
+      <p id="mode" role="status">Local verification · no wallet required</p>
+      <label for="invoice">Signed invoice</label>
+      <textarea id="invoice" rows="7" placeholder="Shiftproof v2…"></textarea>
+      <label for="original-photo">Original work photo (optional)</label>
+      <input id="original-photo" type="file" accept="image/*">
+      <div class="actions">
+        <button id="verify" type="button">Check signature and payment</button>
+        <button id="sample" type="button">Try a signed sample</button>
+      </div>
+      <output aria-live="polite"></output>
+      <a id="payment-explorer" target="_blank" rel="noopener" hidden>View payment on Solana Explorer ↗</a>
+    </section>
+  </main>
+  <footer><small>
     A signature binds a wallet key to the exact text; it does not prove identity, hours, or that work happened. Payment status is a live finalized-chain check, not an anti-replay guarantee. The closing CoinGecko mark can be up to 5 minutes old. For v2 payment checks, this page sends only the reference, recipient, amount, and cluster—not the receipt text or fragment. Confirm the wallet separately. Rates by <a href="https://www.coingecko.com/en/api">CoinGecko API</a>.
-  </small>
+  </small></footer>
   <script type="module" src="/verify.mjs"></script>
 </body>
 </html>

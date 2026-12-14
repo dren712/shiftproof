@@ -16,6 +16,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -145,13 +146,23 @@ private fun explorerTransaction(cluster: String, signature: String) =
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        androidx.activity.SystemBarStyle.light(0, 0).let { enableEdgeToEdge(it, it) }
+        enableEdgeToEdge()
         val saved = getSharedPreferences("shift", 0)
         if (saved.getLong("start", 0L) > 0L && saved.getLong("end", 0L) == 0L) {
             startShiftNotification(saved.getString("job", "Active shift")!!, saved.getLong("start", 0L))
         }
         setContent {
-            MaterialTheme(colorScheme = lightColorScheme(primary=ink, background=paper, onBackground=ink, surface=paper)) {
+            val dark = isSystemInDarkTheme()
+            val colors = if (dark) {
+                darkColorScheme(
+                    primary=lime, onPrimary=ink, background=Color(0xff101f19),
+                    onBackground=Color(0xffedf7eb), surface=Color(0xff1b2b23),
+                    onSurface=Color(0xffedf7eb),
+                )
+            } else {
+                lightColorScheme(primary=ink, background=paper, onBackground=ink, surface=paper, onSurface=ink)
+            }
+            MaterialTheme(colorScheme = colors) {
                 val vm: MainViewModel = viewModel()
                 val state by vm.uiState.collectAsStateWithLifecycle()
                 var version by remember { mutableIntStateOf(0) }
@@ -174,6 +185,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun Shift(vm: MainViewModel, state: WalletUiState, reset: () -> Unit) {
+        val foreground = MaterialTheme.colorScheme.onBackground
         val prefs = remember { getSharedPreferences("shift", 0) }
         val scope = rememberCoroutineScope()
         val uri = LocalUriHandler.current
@@ -375,8 +387,8 @@ class MainActivity : ComponentActivity() {
         }
 
         Column(
-            Modifier.fillMaxSize().background(paper).safeDrawingPadding().imePadding()
-                .verticalScroll(rememberScrollState()).padding(22.dp),
+            Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding().imePadding()
+                .verticalScroll(rememberScrollState()).padding(horizontal=20.dp, vertical=16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(
@@ -384,21 +396,21 @@ class MainActivity : ComponentActivity() {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text("Shiftproof", fontWeight=FontWeight.Black, fontSize=27.sp, letterSpacing=(-1).sp, color=ink)
+                Text("Shiftproof", fontWeight=FontWeight.Black, fontSize=27.sp, letterSpacing=(-1).sp, color=foreground)
                 if (address != null) OutlinedButton(enabled=enabled, onClick={vm.disconnect()}) { Text("Disconnect") }
             }
             Text(
                 if (BuildConfig.SERVER.startsWith("http:")) "Local demo · requires a linked rate server"
                 else "${BuildConfig.CLUSTER} · signed messages and SOL payments",
                 fontSize=13.sp,
-                color=ink,
+                color=foreground,
             )
             if (idle) Text(
                 "Track a job in local currency. Send a signed SOL invoice.",
                 fontSize=22.sp,
                 lineHeight=27.sp,
                 fontWeight=FontWeight.Bold,
-                color=ink,
+                color=foreground,
             )
             Column(
                 Modifier.fillMaxWidth().background(ink, RoundedCornerShape(24.dp)).padding(22.dp),
@@ -429,6 +441,25 @@ class MainActivity : ComponentActivity() {
                     color=lime,
                     fontSize=17.sp,
                 )
+            }
+            if (loading) {
+                LinearProgressIndicator(modifier=Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite })
+            }
+            address?.let { wallet ->
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement=Arrangement.SpaceBetween,
+                    verticalAlignment=Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick={
+                        uri.openUri("https://explorer.solana.com/address/$wallet" + if (BuildConfig.CLUSTER == "devnet") "?cluster=devnet" else "")
+                    }) { Text("Wallet ${wallet.take(4)}…${wallet.takeLast(4)} ↗") }
+                    TextButton(onClick={
+                        val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("Wallet address", wallet))
+                        clipboardMessage = "Wallet address copied."
+                    }) { Text("Copy address") }
+                }
             }
             if (idle) {
                 OutlinedTextField(
@@ -515,7 +546,7 @@ class MainActivity : ComponentActivity() {
                     ) { Text(if (loading) "Getting rate…" else "Clock out & quote") }
                 } else if (invoice != null) {
                     Text("Close · $unit $close", fontSize=13.sp)
-                    Text("${invoice.due.toPlainString()} SOL", color=ink, fontSize=28.sp, fontWeight=FontWeight.Bold)
+                    Text("${invoice.due.toPlainString()} SOL", color=foreground, fontSize=28.sp, fontWeight=FontWeight.Bold)
                     Text("At the opening rate: ${invoice.atOpen.toPlainString()} SOL. Your $unit total stays fixed.")
                     if (signed != null) {
                         val payLink = payTo?.let { solanaPayLink(invoice, it) }
@@ -535,7 +566,7 @@ class MainActivity : ComponentActivity() {
                             ) { Text("Copy payment link") }
                         }
                         if (paymentState == "paid") {
-                            Text("PAID · finalized on ${BuildConfig.CLUSTER}.", fontWeight=FontWeight.Bold, color=ink)
+                            Text("PAID · finalized on ${BuildConfig.CLUSTER}.", fontWeight=FontWeight.Bold, color=foreground)
                             paymentSignature?.let { signature ->
                                 TextButton(onClick={uri.openUri(explorerTransaction(BuildConfig.CLUSTER, signature))}) {
                                     Text("View transaction on Solana Explorer ↗")
@@ -557,12 +588,11 @@ class MainActivity : ComponentActivity() {
                             onClick={checkPayment()},
                         ) { Text(if (paymentLoading) "Checking payment…" else "Check payment") }
                         if (paymentError.isNotBlank()) {
-                            Text(paymentError, color=if (paymentState=="paid") ink else MaterialTheme.colorScheme.error)
+                            Text(paymentError, color=if (paymentState=="paid") foreground else MaterialTheme.colorScheme.error)
                         }
                         if (paymentIgnoredFailed > 0) {
                             Text("$paymentIgnoredFailed failed attempts ignored", fontSize=14.sp)
                         }
-                        if (clipboardMessage.isNotBlank()) Text(clipboardMessage)
                         val shared = sharedInvoice(signed)
                         Button(
                             modifier=Modifier.fillMaxWidth(),
@@ -600,6 +630,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             val live = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+            if (clipboardMessage.isNotBlank()) Text(clipboardMessage, modifier=live)
             if (error.isNotBlank()) Text(error, modifier=live, color=MaterialTheme.colorScheme.error)
             if (state.isLoading) Text("Waiting for your wallet…", modifier=live)
             if (done) state.message?.takeUnless { it.startsWith("Shiftproof v2") || it.startsWith("Shiftproof v1") }

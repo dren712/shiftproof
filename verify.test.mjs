@@ -115,6 +115,7 @@ function verifierDocument(hash = '') {
     '#sample': {},
     output: {textContent: ''},
     '#mode': {textContent: ''},
+    '#payment-explorer': {hidden: true},
   }
   return {
     fields,
@@ -170,6 +171,7 @@ test('verifier shows ignored failed attempts and renders unavailable JSON respon
   await fields['#verify'].onclick()
   assert.match(fields.output.textContent, /Not paid yet\./)
   assert.match(fields.output.textContent, /1 failed attempts ignored/)
+  assert.equal(fields['#payment-explorer'].hidden, true)
 
   const unavailable = await verifyReceipt(receipt, {
     fetchImpl: async () => Response.json(
@@ -180,6 +182,20 @@ test('verifier shows ignored failed attempts and renders unavailable JSON respon
   assert.equal(unavailable.ok, true)
   assert.equal(unavailable.payment.state, 'unavailable')
   assert.match(unavailable.payment.text, /mainnet check unavailable/)
+})
+
+test('only a finalized payment shows a clickable Solana Explorer URL', async () => {
+  const pair = keyPair()
+  const receipt = signedReceipt(validV2(pair).message, pair.privateKey)
+  const signature = base58(new Uint8Array(64).fill(9))
+  const {document, fields, location} = verifierDocument()
+  setupVerifier(document, {location, fetchImpl: mockPayment({state: 'paid', lamports: '100', signature}).fetchImpl})
+  fields.textarea.value = receipt
+  await fields['#verify'].onclick()
+  assert.equal(fields['#payment-explorer'].hidden, false)
+  assert.equal(fields['#payment-explorer'].href, `https://explorer.solana.com/tx/${signature}?cluster=devnet`)
+  fields.textarea.oninput()
+  assert.equal(fields['#payment-explorer'].hidden, true)
 })
 
 test('v2 VND totals use zero fraction digits and half-up before SOL conversion', async () => {

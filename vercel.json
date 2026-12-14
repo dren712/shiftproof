@@ -4,7 +4,7 @@
   "outputDirectory": ".vercel-static",
   "functions": {
     "api/dispatch.mjs": {
-      "includeFiles": "{verify.html,verify.mjs,favicon.ico,sample-receipt.txt,vendor/noble-ed25519-3.3.0/index.js}",
+      "includeFiles": "{verify.html,verify.mjs,favicon.ico,og-image.png,sample-receipt.txt,vendor/noble-ed25519-3.3.0/index.js}",
       "maxDuration": 60
     }
   },

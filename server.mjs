@@ -14,6 +14,7 @@ const file = name => readFile(new URL(name, import.meta.url)).catch(() => null)
 const files = {
   '/': ['text/html; charset=utf-8', await file('verify.html')],
   '/favicon.ico': ['image/x-icon', await file('favicon.ico')],
+  '/og-image.png': ['image/png', await file('og-image.png')],
   '/verify.mjs': ['text/javascript; charset=utf-8', await file('verify.mjs')],
   '/vendor/noble-ed25519-3.3.0/index.js': [
     'text/javascript; charset=utf-8',
