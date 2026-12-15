@@ -3,6 +3,7 @@ package com.shiftproof
 import java.math.BigInteger
 import java.math.BigDecimal
 import java.math.RoundingMode.HALF_UP
+import java.net.URLEncoder
 import java.time.Instant
 import java.util.Currency
 import java.security.SecureRandom
@@ -25,6 +26,21 @@ private val base58Alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqr
 private val base58Pattern = Regex("[1-9A-HJ-NP-Za-km-z]{32,44}")
 val MAX_SOLANA_LAMPORTS = BigInteger("18446744073709551615")
 const val INVOICE_REFERENCE_PREF = "reference"
+const val SKR_MINT = "SKRbvo6Gf7GondiT3BbTfuRDPqLWei4j2Qy2NPGZhW3"
+
+fun agreedSkrAmount(value: String): BigDecimal? =
+    value.takeIf { it.matches(Regex("(0|[1-9][0-9]{0,13})(\\.[0-9]{1,6})?")) }
+        ?.toBigDecimalOrNull()?.takeIf {
+            it.signum() > 0 && it.movePointRight(6).toBigIntegerExact() <= MAX_SOLANA_LAMPORTS
+        }
+
+fun Invoice.solanaPayLink(payTo: String, cluster: String): String {
+    require(skr == null || cluster == "mainnet")
+    val token = if (skr != null) "&spl-token=$SKR_MINT" else ""
+    val label = URLEncoder.encode(job, "UTF-8").replace("+", "%20")
+    return "solana:$payTo?amount=${(skr ?: due).toPlainString()}&reference=$reference$token" +
+        "&label=Shiftproof&message=$label"
+}
 
 fun shiftCluster(saved: String?): String = saved?.takeIf { it == "devnet" || it == "mainnet" } ?: BuildConfig.CLUSTER
 
@@ -103,7 +119,8 @@ data class Mark(val price: BigDecimal, val time: Long, val currency: String = "U
 data class Invoice(
     val job: String, val currency: String, val hourly: BigDecimal,
     val start: Long, val end: Long, val opening: Mark, val closing: Mark,
-    val photoHash: String, val reference: String, val billTo: String = ""
+    val photoHash: String, val reference: String, val billTo: String = "",
+    val skr: BigDecimal? = null,
 ) {
     init {
         require(isValidInvoiceLabel(job))
@@ -115,6 +132,7 @@ data class Invoice(
         require(opening.validAt(start) && closing.validAt(end))
         require(photoHash.matches(Regex("[a-f0-9]{64}|none")))
         require(decodeBase58Key(reference) != null)
+        require(skr == null || agreedSkrAmount(skr.toPlainString()) != null)
     }
     val total = hourly.multiply((end-start).toBigDecimal())
         .divide(3600.toBigDecimal(), Currency.getInstance(currency).defaultFractionDigits, HALF_UP)
@@ -125,10 +143,11 @@ data class Invoice(
     fun message(wallet: String, cluster: String): String {
         require(decodeBase58Key(wallet) != null)
         require(cluster in listOf("devnet", "mainnet"))
+        require(skr == null || cluster == "mainnet")
         require(total.signum() > 0 && due.signum() > 0 && lamports <= MAX_SOLANA_LAMPORTS)
         val rateSource = "Rate source: CoinGecko API / SOL in $currency; opening ${Instant.ofEpochSecond(opening.time)}, closing ${Instant.ofEpochSecond(closing.time)}"
         return buildList {
-            add("Shiftproof v2")
+            add(if (skr == null) "Shiftproof v2" else "Shiftproof v3")
             add("Job: $job")
             if (billTo.isNotEmpty()) add("Bill to: $billTo")
             add("Invoice ID: $reference")
@@ -144,6 +163,7 @@ data class Invoice(
             add("Due at open: ${atOpen.toPlainString()} SOL")
             add("Close: $closing")
             add("Due at close: ${due.toPlainString()} SOL")
+            if (skr != null) add("Agreed settlement: ${skr.setScale(6).toPlainString()} SKR")
             add("Photo SHA256: $photoHash")
             add("Invoice only. Not a payment.")
             add("Wallet: $wallet")

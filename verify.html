@@ -34,8 +34,13 @@
       <p id="mode" role="status">Local verification · no wallet required</p>
       <label for="invoice">Signed invoice</label>
       <textarea id="invoice" rows="5" placeholder="Shiftproof v2…" spellcheck="false"></textarea>
-      <label for="original-photo">Original work photo <span>Optional</span></label>
-      <div class="upload"><input id="original-photo" type="file" accept="image/*" aria-describedby="photo-help"><small id="photo-help">Drop an image here. It stays in this browser.</small></div>
+      <p class="field-label">Original work photo <span>Optional</span></p>
+      <label class="upload" for="original-photo">
+        <input id="original-photo" type="file" accept="image/*" aria-describedby="photo-help photo-name">
+        <strong>Browse or drop an image</strong>
+        <small id="photo-help">It stays in this browser.</small>
+        <small id="photo-name" aria-live="polite">No photo selected</small>
+      </label>
       <div class="actions">
         <button id="verify" type="button">Check signature and payment</button>
         <button id="sample" type="button">Try a signed sample</button>
@@ -54,7 +59,7 @@
       <div class="checks"><p><b>01</b> Wallet signature</p><p><b>02</b> Invoice arithmetic</p><p><b>03</b> Solana payment status</p></div>
     </aside>
     </div>
-    <details class="limits"><summary>What verification proves</summary><p>A signature binds a wallet key to the text; it does not prove identity, hours, or that work happened. The closing mark can be up to five minutes old. A v2 payment check sends only the reference, recipient, amount, and cluster, never the receipt text or photo. Finality is not an anti-replay guarantee.</p></details>
+    <details class="limits"><summary>What verification proves</summary><p>A signature binds a wallet key to the text; it does not prove identity, hours, or that work happened. The closing mark can be up to five minutes old. A payment check sends only the reference, recipient, amount, cluster and token if applicable, never the receipt text or photo. Finality is not an anti-replay guarantee.</p></details>
   </main>
   <footer class="shell"><span>Rates by <a href="https://www.coingecko.com/en/api">CoinGecko API</a></span><div><a href="https://github.com/dren712/shiftproof">GitHub ↗</a><a href="https://solana.com">Solana ↗</a></div></footer>
   <script type="module" src="/verify.mjs"></script>

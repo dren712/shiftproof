@@ -83,7 +83,8 @@ class MainViewModel(application: Application, private val cluster: String) : And
                     storage.getString("reference",null)==invoice.reference,
             )
             val receipt = "$message\nSignature: ${Base58.encodeToString(signature)}"
-            storage.edit().putString("signed",receipt).putString("payTo",address).apply()
+            storage.edit().putString("signed",receipt).putString("payTo",address)
+                .putString("signedSkr", invoice.skr?.toPlainString()).apply()
             receipt
         }
     }

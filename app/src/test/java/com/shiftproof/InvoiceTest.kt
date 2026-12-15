@@ -30,6 +30,25 @@ class InvoiceTest {
         reference = reference,
     )
 
+    @Test fun skrSettlementIsSignedAndOnlyAvailableOnMainnet() {
+        val invoice = shift.copy(skr = agreedSkrAmount("12.345678"))
+        assertTrue(invoice.message(wallet, "mainnet").startsWith("Shiftproof v3\n"))
+        assertTrue(invoice.message(wallet, "mainnet").contains("\nAgreed settlement: 12.345678 SKR\n"))
+        assertThrows(IllegalArgumentException::class.java) { invoice.message(wallet, "devnet") }
+        assertThrows(IllegalArgumentException::class.java) { invoice.solanaPayLink(wallet, "devnet") }
+        assertEquals(
+            "solana:$wallet?amount=12.345678&reference=$reference&spl-token=$SKR_MINT&label=Shiftproof&message=Camera",
+            invoice.solanaPayLink(wallet, "mainnet"),
+        )
+        assertEquals(
+            "solana:$wallet?amount=0.250000000&reference=$reference&label=Shiftproof&message=Camera",
+            shift.solanaPayLink(wallet, "devnet"),
+        )
+        for (bad in listOf("0", "1e2", "1.0000001", "-1", "18446744073709.551616")) {
+            assertEquals(null, agreedSkrAmount(bad))
+        }
+    }
+
     @Test fun v2TextHasExactGoldenLineOrder() {
         assertEquals(
             """

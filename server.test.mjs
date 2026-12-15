@@ -280,6 +280,39 @@ test('mainnet payment checks use only the configured RPC URL', async () => {
   assert.equal(seen[0].url, 'https://rpc.example.invalid')
 })
 
+test('mainnet SKR requires a finalized transfer that credits the signed recipient', async () => {
+  const {lamports, ...base} = paymentParams(80)
+  const mint = 'SKRbvo6Gf7GondiT3BbTfuRDPqLWei4j2Qy2NPGZhW3'
+  const programId = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'
+  const target = key(81)
+  const signatureText = signature(82)
+  const args = {...base, cluster: 'mainnet', mint, atomicAmount: '100'}
+  const tx = {
+    transaction: {message: {accountKeys: [base.reference, target], instructions: [
+      {programId, parsed: {type: 'transferChecked', info: {destination: target, mint, tokenAmount: {amount: '100', decimals: 6}}}},
+    ]}},
+    meta: {err: null, postTokenBalances: [
+      {accountIndex: 1, owner: base.payTo, mint, programId, uiTokenAmount: {amount: '100', decimals: 6}},
+    ]},
+  }
+  const run = (params, transaction) => checkPayment(params, {
+    mainnetRpcUrl: 'https://rpc.example.invalid',
+    fetchImpl: paymentFetch({finalized: [signatureEntry(signatureText)], transactions: {[signatureText]: transaction}}),
+  })
+  assert.equal((await run({...args, cluster: 'devnet'}, tx)).status, 400)
+  assert.equal((await run({...args, mint: key(83)}, tx)).status, 400)
+  const wrongRecipient = structuredClone(tx)
+  wrongRecipient.meta.postTokenBalances[0].owner = key(84)
+  assert.equal((await run(args, wrongRecipient)).body.state, 'none')
+  const selfTransfer = structuredClone(tx)
+  selfTransfer.meta.preTokenBalances = [{...tx.meta.postTokenBalances[0], accountIndex: 0}]
+  assert.equal((await run(args, selfTransfer)).body.state, 'none')
+  const paid = await run(args, tx)
+  assert.equal(paid.body.state, 'paid')
+  assert.equal(paid.body.atomicAmount, '100')
+  assert.equal(paid.body.lamports, undefined)
+})
+
 test('Worker payment route returns the missing-mainnet-RPC unavailable JSON', async () => {
   const response = await worker.fetch(
     new Request(`https://shiftproof.example/payment?reference=${key(26)}&payTo=${key(27)}&lamports=100&cluster=mainnet`),

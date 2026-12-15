@@ -28,6 +28,7 @@ const DECIMAL = '(?:0|[1-9][0-9]*)(?:\\.[0-9]{1,18})?'
 const TIMESTAMP = '^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\dZ$'
 const BASE58_RE = /^[1-9A-HJ-NP-Za-km-z]+$/
 const POWERS = Array.from({length: 40}, (_, index) => 10n ** BigInt(index))
+const SKR_MINT = 'SKRbvo6Gf7GondiT3BbTfuRDPqLWei4j2Qy2NPGZhW3'
 
 function fail(message) {
   throw new Error(message)
@@ -190,15 +191,14 @@ function parseBaseFields(lines, version) {
     if (lines[index] !== value) fail(`${field} is missing or out of order.`)
     index++
   }
-  const header = version === 1 ? 'Shiftproof v1' : 'Shiftproof v2'
-  expect(header, 'Invoice version')
+  expect(`Shiftproof v${version}`, 'Invoice version')
   const job = validLabel(take(/^Job: (.+)$/, 'Job').at(1), 'Job')
   let billTo = ''
-  if (version === 2 && lines[index]?.startsWith('Bill to: ')) {
+  if (version >= 2 && lines[index]?.startsWith('Bill to: ')) {
     billTo = validLabel(take(/^Bill to: (.+)$/, 'Bill to').at(1), 'Bill to')
   }
   let invoiceId = null
-  if (version === 2) invoiceId = take(/^Invoice ID: ([1-9A-HJ-NP-Za-km-z]{32,44})$/, 'Invoice ID').at(1)
+  if (version >= 2) invoiceId = take(/^Invoice ID: ([1-9A-HJ-NP-Za-km-z]{32,44})$/, 'Invoice ID').at(1)
   const startText = take(/^Start: (.+)$/, 'Start').at(1)
   const endText = take(/^End: (.+)$/, 'End').at(1)
   const start = timestamp(startText, 'Start')
@@ -214,7 +214,7 @@ function parseBaseFields(lines, version) {
   if (hourly.unscaled <= 0n) fail('Hourly must be greater than zero.')
   const total = parseCurrencyAmount(lines[index] ?? '', 'Total:', currency, currencyConfig.digits, 'Total')
   index++
-  if (version === 2) {
+  if (version >= 2) {
     take(/^Pay to: ([1-9A-HJ-NP-Za-km-z]{32,44})$/, 'Pay to')
     take(/^Cluster: (devnet|mainnet)$/, 'Cluster')
     take(/^Reference: ([1-9A-HJ-NP-Za-km-z]{32,44})$/, 'Reference')
@@ -223,20 +223,23 @@ function parseBaseFields(lines, version) {
     take(new RegExp(`^CoinGecko API / SOL in ${currency}$`), 'Rate source')
   }
   const opening = rateValue(lines[index++] ?? '', 'Open')
-  if (version === 2) {
+  if (version >= 2) {
     take(/^Due at open: ((?:0|[1-9][0-9]*)\.[0-9]{9}) SOL$/, 'Due at open')
   }
   const closing = rateValue(lines[index++] ?? '', 'Close')
   const dueAtClose = take(/^Due at close: ((?:0|[1-9][0-9]*)\.[0-9]{9}) SOL$/, 'Due at close').at(1)
+  const skr = version === 3 ? take(/^Agreed settlement: ((?:0|[1-9][0-9]{0,13})\.[0-9]{6}) SKR$/, 'Agreed settlement').at(1) : null
+  const skrAmount = skr === null ? null : BigInt(skr.replace('.', ''))
   const photoHash = take(/^Photo SHA256: (none|[a-f0-9]{64})$/, 'Photo SHA256').at(1)
   expect('Invoice only. Not a payment.', 'Payment disclaimer')
   const wallet = take(/^Wallet: ([1-9A-HJ-NP-Za-km-z]{32,44})$/, 'Wallet').at(1)
   if (index !== lines.length) fail('Invoice contains extra or free-form lines.')
 
-  const payTo = version === 2 ? lines.find(line => line.startsWith('Pay to: ')).slice(8) : wallet
-  const cluster = version === 2 ? lines.find(line => line.startsWith('Cluster: ')).slice(9) : null
-  const reference = version === 2 ? lines.find(line => line.startsWith('Reference: ')).slice(11) : null
-  if (version === 2) {
+  const payTo = version >= 2 ? lines.find(line => line.startsWith('Pay to: ')).slice(8) : wallet
+  const cluster = version >= 2 ? lines.find(line => line.startsWith('Cluster: ')).slice(9) : null
+  const reference = version >= 2 ? lines.find(line => line.startsWith('Reference: ')).slice(11) : null
+  if (skrAmount !== null && (cluster !== 'mainnet' || skrAmount <= 0n || skrAmount > MAX_U64)) fail('SKR settlement requires a valid mainnet amount.')
+  if (version >= 2) {
     decodeCanonicalPoint(payTo, 'Pay to')
     decodeBase58(reference, 32)
     decodeBase58(invoiceId, 32)
@@ -267,7 +270,7 @@ function parseBaseFields(lines, version) {
   if (expectedDue <= 0n || expectedDue > MAX_U64 || fixed(expectedDue, 9) !== dueAtClose) {
     fail('Due at close does not match Total divided by the closing rate.')
   }
-  if (version === 2) {
+  if (version >= 2) {
     const dueOpenLine = lines.find(line => line.startsWith('Due at open: '))
     const openMatch = /^Due at open: ((?:0|[1-9][0-9]*)\.[0-9]{9}) SOL$/.exec(dueOpenLine)
     const expectedOpen = computeDue(expectedTotal, currency, opening.value)
@@ -286,6 +289,7 @@ function parseBaseFields(lines, version) {
     total: fixed(expectedTotal, currencyConfig.digits),
     due: dueAtClose,
     lamports: expectedDue.toString(),
+    ...(skr === null ? {} : {skr, skrAtomicAmount: skrAmount.toString()}),
     opening: opening.value,
     closing: closing.value,
     photoHash,
@@ -300,9 +304,9 @@ export function parseInvoice(message) {
   if (typeof message !== 'string') fail('Invoice text is missing.')
   if (message.includes('\r')) fail('Invoice must use LF line endings only.')
   const lines = message.split('\n')
-  const version = lines[0] === 'Shiftproof v1' ? 1 : lines[0] === 'Shiftproof v2' ? 2 : null
+  const version = /^Shiftproof v([123])$/.exec(lines[0])?.[1]
   if (!version) fail('Unsupported invoice version.')
-  return parseBaseFields(lines, version)
+  return parseBaseFields(lines, Number(version))
 }
 
 function signedParts(receipt) {
@@ -364,7 +368,7 @@ async function checkPayment(invoice, fetchImpl) {
   const params = new URLSearchParams({
     reference: invoice.reference,
     payTo: invoice.payTo,
-    lamports: invoice.lamports,
+    ...(invoice.skr ? {mint: SKR_MINT, atomicAmount: invoice.skrAtomicAmount} : {lamports: invoice.lamports}),
     cluster: invoice.cluster,
   })
   const response = await fetchImpl(`/payment?${params}`, {method: 'GET', cache: 'no-store', redirect: 'error'})
@@ -379,24 +383,25 @@ async function checkPayment(invoice, fetchImpl) {
   const ignoredFailed = Number.isSafeInteger(result.ignoredFailed) && result.ignoredFailed >= 0
     ? result.ignoredFailed
     : 0
+  const units = amount => invoice.skr ? `${fixed(BigInt(amount), 6)} SKR` : `${amount} lamports`
   switch (result.state) {
     case 'paid':
       return {
         state: 'paid',
-        text: `PAID · ${result.lamports} lamports finalized.`,
+        text: `PAID · ${units(invoice.skr ? result.atomicAmount : result.lamports)} finalized.`,
         ignoredFailed,
         explorer: result.signature
           ? `https://explorer.solana.com/tx/${encodeURIComponent(result.signature)}?cluster=${invoice.cluster === 'devnet' ? 'devnet' : 'mainnet-beta'}`
           : null,
       }
     case 'short':
-      return {state: 'short', text: `SHORT · received ${result.received} lamports; missing ${result.missing}.`, ignoredFailed}
+      return {state: 'short', text: `SHORT · received ${units(result.received)}; missing ${units(result.missing)}.`, ignoredFailed}
     case 'pending':
       return {state: 'pending', text: 'Payment is pending finalization. It is not paid yet.', ignoredFailed}
     case 'none':
       return {state: 'none', text: 'Not paid yet.', ignoredFailed}
     case 'refused':
-      return {state: 'refused', text: `Payment refused: ${result.reason ?? 'transaction is not a valid SOL transfer.'}`, ignoredFailed}
+      return {state: 'refused', text: `Payment refused: ${result.reason ?? 'transaction is not a valid transfer.'}`, ignoredFailed}
     case 'unavailable':
       return {state: 'unavailable', text: `Payment check unavailable: ${result.reason ?? 'mainnet check unavailable'}.`, ignoredFailed}
     default:
@@ -454,7 +459,7 @@ export async function verifyReceipt(receipt, {
   const photo = await photoCheck(invoice, file, subtle)
   let payment = null
   let paymentError = null
-  if (invoice.version === 2) {
+  if (invoice.version >= 2) {
     try {
       payment = await checkPayment(invoice, fetchImpl)
     } catch (error) {
@@ -484,6 +489,7 @@ export function setupVerifier(document, {
   const verifyButton = document.querySelector('#verify')
   const sampleButton = document.querySelector('#sample')
   const output = document.querySelector('output')
+  const photoName = document.querySelector('#photo-name')
   const paymentExplorer = document.querySelector('#payment-explorer')
   const paymentFlow = document.querySelector('.payment-flow')
   const mode = document.querySelector('#mode')
@@ -511,18 +517,31 @@ export function setupVerifier(document, {
       output.textContent = result.message
       return
     }
-    const status = [
-      result.message,
-      result.fallback ? 'Compatibility verifier used for this browser.' : '',
-      result.payment?.text ?? '',
-      result.payment?.ignoredFailed > 0 ? `${result.payment.ignoredFailed} failed attempts ignored` : '',
-      result.paymentError ?? '',
-      '',
-      `Version ${result.invoice.version} · ${result.invoice.currency} ${result.invoice.total} · ${result.invoice.due} SOL`,
-      `Job: ${result.invoice.job}`,
-      result.invoice.billTo ? `Bill to: ${result.invoice.billTo}` : '',
-    ].filter(Boolean)
-    output.textContent = status.join('\n')
+    const {invoice, payment} = result
+    const cards = [
+      ['Signature', 'Valid wallet signature.', result.fallback && 'Compatibility verifier used for this browser.'],
+      ['Payment status', payment?.text ?? result.paymentError ?? 'No payment reference on this invoice.',
+        payment?.ignoredFailed > 0 && `${payment.ignoredFailed} failed attempts ignored`],
+      ['Invoice', `${invoice.currency} ${invoice.total} · ${invoice.skr ? invoice.skr + ' SKR' : invoice.due + ' SOL'}`,
+        `Job: ${invoice.job}`, invoice.billTo && `Bill to: ${invoice.billTo}`, `Version ${invoice.version}`],
+      ['Photo', result.photo],
+    ]
+    output.replaceChildren(...cards.map(([label, headline, ...detail]) => {
+      const card = document.createElement('span')
+      card.className = 'result-card'
+      const heading = document.createElement('span')
+      heading.className = 'result-label'
+      heading.textContent = label
+      const summary = document.createElement('strong')
+      summary.textContent = headline
+      card.append(heading, summary)
+      for (const line of detail.filter(Boolean)) {
+        const note = document.createElement('small')
+        note.textContent = line
+        card.append(note)
+      }
+      return card
+    }))
     setState('verified', ['none', 'pending', 'paid', 'short'].includes(result.payment?.state) ? result.payment.state : null)
     if (paymentExplorer && result.payment?.explorer) {
       paymentExplorer.href = result.payment.explorer
@@ -568,6 +587,7 @@ export function setupVerifier(document, {
       sampleReceipt = (await response.text()).replace(/\n$/, '')
       textarea.value = sampleReceipt
       photoInput.value = ''
+      if (photoName) photoName.textContent = 'No photo selected'
       updateMode()
       return verifyButton.onclick()
     } catch (error) {
@@ -582,6 +602,7 @@ export function setupVerifier(document, {
     verifyButton.disabled = false
     output.textContent = ''
     if (paymentExplorer) paymentExplorer.hidden = true
+    if (photoName) photoName.textContent = photoInput.files?.[0]?.name ?? 'No photo selected'
     updateMode()
   }
   const fragment = readReceiptFragment(location?.hash)

@@ -1,5 +1,7 @@
 const ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
 const SYSTEM_PROGRAM = '11111111111111111111111111111111'
+const TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'
+const SKR_MINT = 'SKRbvo6Gf7GondiT3BbTfuRDPqLWei4j2Qy2NPGZhW3'
 const DEVNET_RPC = 'https://api.devnet.solana.com'
 const PAID_TTL = 10 * 60 * 1000
 const MAX_U64 = 18446744073709551615n
@@ -29,13 +31,16 @@ function result(status, body) {
 function paymentInput(params) {
   const reference = params.reference
   const payTo = params.payTo
-  const lamports = params.lamports
+  const mint = params.mint
+  if (mint !== undefined && (mint !== SKR_MINT || params.cluster !== 'mainnet' || params.lamports !== undefined)) return null
+  if (mint === undefined && params.atomicAmount !== undefined) return null
+  const amount = mint ? params.atomicAmount : params.lamports
   const cluster = params.cluster
   if (!decodeBase58(reference) || !decodeBase58(payTo) ||
-      typeof lamports !== 'string' || !/^\d{1,20}$/.test(lamports) ||
-      BigInt(lamports) <= 0n || BigInt(lamports) > MAX_U64 ||
+      typeof amount !== 'string' || !/^\d{1,20}$/.test(amount) ||
+      BigInt(amount) <= 0n || BigInt(amount) > MAX_U64 ||
       !['devnet', 'mainnet'].includes(cluster)) return null
-  return {reference, payTo, lamports: BigInt(lamports), cluster}
+  return {reference, payTo, amount: BigInt(amount), cluster, mint}
 }
 
 async function rpc(fetchImpl, endpoint, method, params) {
@@ -90,6 +95,29 @@ function nativeTransferLamports(transaction, payTo) {
   return {received: delta < transferred ? delta : transferred, hasTokenTransfer}
 }
 
+function skrTransferAmount(transaction, payTo) {
+  const {preTokenBalances = [], postTokenBalances = []} = transaction.meta
+  const keys = transaction.transaction?.message?.accountKeys ?? []
+  const owned = balances => balances.filter(b =>
+    b.owner === payTo && b.mint === SKR_MINT && b.programId === TOKEN_PROGRAM &&
+    b.uiTokenAmount?.decimals === 6 && /^\d{1,20}$/.test(b.uiTokenAmount.amount))
+  const pre = owned(preTokenBalances)
+  const post = owned(postTokenBalances)
+  const sum = balances => balances.reduce((total, b) => total + BigInt(b.uiTokenAmount.amount), 0n)
+  const net = sum(post) - sum(pre)
+  if (net <= 0n) return 0n
+  const destinations = new Set(post.map(b => accountKeyString(keys[b.accountIndex])).filter(Boolean))
+  let transferred = 0n
+  for (const {programId, parsed} of allInstructions(transaction)) {
+    if (programId !== TOKEN_PROGRAM || !destinations.has(parsed?.info?.destination)) continue
+    const info = parsed.info
+    const amount = parsed.type === 'transfer' ? info.amount : parsed.type === 'transferChecked' &&
+      info.mint === SKR_MINT && info.tokenAmount?.decimals === 6 ? info.tokenAmount.amount : null
+    if (typeof amount === 'string' && /^\d{1,20}$/.test(amount)) transferred += BigInt(amount)
+  }
+  return transferred < net ? transferred : net
+}
+
 export async function checkPayment(params, {
   mainnetRpcUrl,
   fetchImpl = fetch,
@@ -101,7 +129,7 @@ export async function checkPayment(params, {
     return result(503, {state: 'unavailable', reason: 'mainnet check unavailable'})
   }
   const endpoint = input.cluster === 'devnet' ? DEVNET_RPC : mainnetRpcUrl
-  const cacheKey = `${input.cluster}:${input.reference}:${input.payTo}:${input.lamports}`
+  const cacheKey = `${input.cluster}:${input.reference}:${input.payTo}:${input.mint ?? 'sol'}:${input.amount}`
   const cached = paidCache.get(cacheKey)
   if (cached && cached.expires > now()) return result(200, cached.body)
   if (cached) paidCache.delete(cacheKey)
@@ -133,7 +161,8 @@ export async function checkPayment(params, {
       continue
     }
     if (!transaction.meta) continue
-    const transfer = nativeTransferLamports(transaction, input.payTo)
+    const transfer = input.mint ? {received: skrTransferAmount(transaction, input.payTo)} :
+      nativeTransferLamports(transaction, input.payTo)
     if (transfer.received > 0n) {
       received += transfer.received
       if (!signature) {
@@ -145,8 +174,9 @@ export async function checkPayment(params, {
       refusedReason ||= 'SPL token transfer is not SOL'
     }
   }
-  if (received >= input.lamports) {
-    const body = {state: 'paid', signature, lamports: received.toString(), slot, blockTime, ignoredFailed}
+  if (received >= input.amount) {
+    const units = input.mint ? {atomicAmount: received.toString()} : {lamports: received.toString()}
+    const body = {state: 'paid', signature, ...units, slot, blockTime, ignoredFailed}
     if (paidCache.size >= 1000) paidCache.delete(paidCache.keys().next().value)
     paidCache.set(cacheKey, {body, expires: now() + PAID_TTL})
     return result(200, body)
@@ -171,7 +201,7 @@ export async function checkPayment(params, {
     return result(200, {
       state: 'short',
       received: received.toString(),
-      missing: (input.lamports - received).toString(),
+      missing: (input.amount - received).toString(),
       ignoredFailed,
     })
   }

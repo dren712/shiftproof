@@ -97,8 +97,10 @@ private suspend fun rate(unit: String) = withContext(Dispatchers.IO) {
 
 private suspend fun paymentStatus(invoice: Invoice, payTo: String, cluster: String) = withContext(Dispatchers.IO) {
     fun query(value: String) = java.net.URLEncoder.encode(value, StandardCharsets.UTF_8.name())
+    val amount = invoice.skr?.let { "mint=$SKR_MINT&atomicAmount=${it.movePointRight(6).toBigIntegerExact()}" }
+        ?: "lamports=${invoice.lamports}"
     val target = "${BuildConfig.SERVER}/payment?reference=${query(invoice.reference)}" +
-        "&payTo=${query(payTo)}&lamports=${invoice.lamports}&cluster=$cluster"
+        "&payTo=${query(payTo)}&$amount&cluster=$cluster"
     val conn = URL(target).openConnection() as HttpURLConnection
     try {
         conn.requestMethod = "GET"
@@ -115,10 +117,6 @@ private suspend fun paymentStatus(invoice: Invoice, payTo: String, cluster: Stri
         response ?: throw IllegalStateException("Payment server returned invalid JSON.")
     } finally { conn.disconnect() }
 }
-
-private fun solanaPayLink(invoice: Invoice, payTo: String) =
-    "solana:$payTo?amount=${invoice.due.toPlainString()}&reference=${invoice.reference}" +
-        "&label=Shiftproof&message=${Uri.encode(invoice.job)}"
 
 private suspend fun genesisStatus(wallet: String): String = withContext(Dispatchers.IO) {
     val connection = URL("${BuildConfig.SERVER}/genesis?wallet=${Uri.encode(wallet)}").openConnection() as HttpURLConnection
@@ -266,6 +264,11 @@ class MainActivity : ComponentActivity() {
         val done = end != 0L
         val enabled = !state.isLoading && !loading && !paymentLoading
         val signed = prefs.getString("signed", null)
+        var useSkr by remember(reference) { mutableStateOf(false) }
+        var skrInput by remember(reference) { mutableStateOf("") }
+        val skr = if (signed != null) prefs.getString("signedSkr", null)?.let(::agreedSkrAmount)
+            else if (cluster == "mainnet" && useSkr) agreedSkrAmount(skrInput) else null
+        val validSettlement = !useSkr || skr != null
         val address = state.address
         var genesis by remember(address) { mutableStateOf<String?>(null) }
         val payTo = prefs.getString("payTo", null) ?: address
@@ -273,7 +276,7 @@ class MainActivity : ComponentActivity() {
         val amount = hourly.toBigDecimalOrNull()?.let { runCatching { localTotal(it, elapsed, unit) }.getOrNull() }
         val invoice = if (done && open != null && close != null && reference.isNotBlank()) {
             runCatching {
-                Invoice(job.trim(), unit, hourly.toBigDecimal(), start, end, open!!, close!!, hash, reference, billTo.trim())
+                Invoice(job.trim(), unit, hourly.toBigDecimal(), start, end, open!!, close!!, hash, reference, billTo.trim(), skr)
             }.getOrNull()
         } else null
         val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
@@ -414,7 +417,7 @@ class MainActivity : ComponentActivity() {
                         }
                         "pending" -> paymentError = "Payment found, waiting for finalization. It is not paid yet."
                         "none" -> paymentError = "Not paid yet."
-                        "refused" -> paymentError = "Payment refused: ${response.optString("reason", "transaction is not a valid SOL transfer.")}"
+                        "refused" -> paymentError = "Payment refused: ${response.optString("reason", "transaction is not a valid transfer.")}"
                         "unavailable" -> paymentError = response.optString("reason", "Payment check unavailable.")
                         else -> paymentError = "The payment server returned an unknown state."
                     }
@@ -450,7 +453,7 @@ class MainActivity : ComponentActivity() {
                     FilterChip(selected=cluster=="mainnet", enabled=enabled, onClick={selectCluster("mainnet")}, label={Text("Mainnet")})
                     FilterChip(selected=cluster=="devnet", enabled=enabled, onClick={selectCluster("devnet")}, label={Text("Devnet")})
                 }
-                if (cluster == "mainnet") Text("Payment requests use real SOL. Switch to Devnet to practice.", fontSize=13.sp)
+                if (cluster == "mainnet") Text("Mainnet requests use real SOL or SKR. Switch to Devnet to practice.", fontSize=13.sp)
             }
             if (idle) Text(
                 "Track a job in local currency. Send a signed SOL invoice.",
@@ -605,12 +608,26 @@ class MainActivity : ComponentActivity() {
                     Text("Close · $unit $close", fontSize=13.sp)
                     Text("${invoice.due.toPlainString()} SOL", color=foreground, fontSize=28.sp, fontWeight=FontWeight.Bold)
                     Text("At the opening rate: ${invoice.atOpen.toPlainString()} SOL. Your $unit total stays fixed.")
+                    if (cluster == "mainnet" && signed == null) {
+                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            FilterChip(selected=!useSkr, enabled=enabled, onClick={useSkr=false}, label={Text("Settle in SOL")})
+                            FilterChip(selected=useSkr, enabled=enabled, onClick={useSkr=true}, label={Text("Settle in SKR")})
+                        }
+                        if (useSkr) OutlinedTextField(
+                            value=skrInput, onValueChange={skrInput=it}, enabled=enabled, singleLine=true,
+                            label={Text("Agreed SKR amount")},
+                            supportingText={Text("Enter the amount agreed with your client. The SOL quote is a reference, not an SKR exchange rate.")},
+                            keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),
+                        )
+                    }
                     if (signed != null) {
-                        val payLink = payTo?.let { solanaPayLink(invoice, it) }
+                        val due = if (invoice.skr != null) "${invoice.skr.toPlainString()} SKR" else "${invoice.due.toPlainString()} SOL"
+                        if (invoice.skr != null) Text("Pay $due · agreed settlement", fontWeight=FontWeight.Bold)
+                        val payLink = payTo?.let { invoice.solanaPayLink(it, cluster) }
                         if (payLink != null) {
                             Image(
                                 bitmap=remember(payLink) { qrCode(payLink).asImageBitmap() },
-                                contentDescription="Solana Pay QR code for ${invoice.due.toPlainString()} SOL",
+                                contentDescription="Solana Pay QR code for $due",
                                 modifier=Modifier.fillMaxWidth().heightIn(max=300.dp).padding(vertical=8.dp),
                             )
                             OutlinedButton(
@@ -635,7 +652,8 @@ class MainActivity : ComponentActivity() {
                                 ?.multiply(invoice.closing.price)
                                 ?.setScale(Currency.getInstance(unit).defaultFractionDigits, HALF_UP)
                             Text(
-                                "SHORT by $unit ${localMissing?.toPlainString() ?: "—"} at the closing mark.",
+                                if (invoice.skr != null) "SHORT by ${missing?.movePointLeft(6)?.toPlainString() ?: "—"} SKR."
+                                else "SHORT by $unit ${localMissing?.toPlainString() ?: "—"} at the closing mark.",
                                 fontWeight=FontWeight.Bold,
                             )
                         }
@@ -674,10 +692,10 @@ class MainActivity : ComponentActivity() {
                     } else if (invoice.lamports > MAX_SOLANA_LAMPORTS) {
                         Text("This invoice exceeds Solana's maximum lamport amount. Reduce the rate or shift duration.")
                     } else if (invoice.due.signum()>0) {
-                        Text(invoice.message(address, cluster), fontFamily=FontFamily.Monospace, fontSize=12.sp)
+                        if (validSettlement) Text(invoice.message(address, cluster), fontFamily=FontFamily.Monospace, fontSize=12.sp)
                         Button(
                             onClick={vm.signInvoice(this@MainActivity, invoice)},
-                            enabled=enabled,
+                            enabled=enabled && validSettlement,
                             modifier=Modifier.fillMaxWidth(),
                         ) { Text("Sign invoice · no funds move") }
                     } else Text("Amount below one lamport. Start again.")
