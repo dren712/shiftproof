@@ -1,6 +1,8 @@
 # Shiftproof
 
-Native Seeker app for on-site freelancers. Clock a shoot in your local currency, attach an optional work photo, and sign a SOL invoice at the closing exchange rate. Compare the opening rate so the client sees how timing affected the SOL amount. Shiftproof builds a payment request but never signs or submits a transfer or holds funds.
+Shiftproof is an Android app for freelancers who charge by the hour but get paid in SOL. Start and stop a shift, see the opening and closing exchange rates, and share a signed invoice your client can check in a browser. Shiftproof prepares the payment request; it never signs or sends the payment or holds funds.
+
+[Open the web verifier](https://shiftproof-long-tail.vercel.app) · [Download the signed Android APK](https://github.com/dren712/shiftproof/releases/tag/v1.1.0) · [Open a paid registry example][registry-demo]
 
 Built during Long Tail in December 2026 from the **official Kotlin Compose minimal template** (`npx solana-mobile@latest create shiftproof --template kotlin-compose-minimal`). The shift timer, rate comparison, camera capture, photo digest, invoice format, verifier and proxy are new; Seeker Connect builds on the template wallet integration.
 
@@ -8,7 +10,7 @@ Built during Long Tail in December 2026 from the **official Kotlin Compose minim
 
 **Try the signed Android build:** [Download the Shiftproof v1.1.0 APK](https://github.com/dren712/shiftproof/releases/download/v1.1.0/app-release.apk). It defaults to Solana devnet and uses the [public verifier](https://shiftproof-long-tail.vercel.app); no localhost or `adb reverse` setup is needed. This build uses a new signing certificate. Export any receipts and uninstall v1.0.0 before installing it; Android cannot upgrade across these signing keys.
 
-1. Install Node 22.9+, Android SDK platform 37, build-tools 37, JDK 21 and adb. Set `ANDROID_HOME` and `JAVA_HOME`. `npm start` serves `/rates`, `/payment`, and the verification page on port 8787. `.env.example` documents optional server settings. No key is required for the public CoinGecko endpoint.
+1. Install Node 22.9+, Android SDK platform 37, build-tools 37, JDK 21 and adb. Set `ANDROID_HOME` and `JAVA_HOME`. `npm start` serves the rates, payment check and verifier on port 8787. If you want to configure provider access, copy [`.env.example`](.env.example) to `.env` on the server. No key is required for the public CoinGecko endpoint.
 2. Start an Android emulator (API 35 recommended) with a compatible wallet, e.g. [Solana Mobile Fake Wallet](https://github.com/solana-mobile/mobile-wallet-adapter/releases) for testing. Run `adb reverse tcp:8787 tcp:8787`, keeping the server running. **The local debug APK needs this step.**
 3. Build and install with `./gradlew installDebug` or `adb install -r Shiftproof-local.apk` if using the supplied APK. `npm test` runs the verifier and invoice tests.
 4. Try **See a sample invoice** without connecting. For your own shift enter a job, optional bill-to name and hourly rate, clock in, and optionally take a photo. Clock out to create a unique Solana Pay reference. Connect via Seeker Connect, review the v2 invoice and QR, then sign the exact message. Signing does not move funds. Use only devnet and a throwaway wallet for payment testing.
@@ -18,7 +20,7 @@ Built during Long Tail in December 2026 from the **official Kotlin Compose minim
 
 **Without Android:** at the verifier, choose **Try a signed sample**. A fictional 494-second job at USD 36/hour gives USD 4.94. The December 12 recorded CoinGecko marks imply 0.085808581 SOL at opening versus 0.086062718 SOL at closing. It is signed through the real `Invoice.kt` code path with a fixed RFC 8032 test key and is labelled **test key**; it is not a recorded mobile wallet session. Change the total and check again for a refusal.
 
-## Ownership and recovery
+## Architecture, privacy and recovery
 
 `CoinGecko → 30-second server cache → Android clock-in/out → local invoice → wallet approval → signed text → client browser`
 
@@ -33,6 +35,8 @@ Import this repository in Vercel with the Other preset. `vercel.json` routes the
 For a signed release, create a keystore outside the repo and build with `./gradlew assembleRelease -PshiftServer=https://YOUR-HOST -PshiftCluster=devnet -PshiftKeystore=/path/app.keystore -PshiftKeyAlias=shiftproof` plus `SHIFT_KEYSTORE_PASSWORD` in the environment. Use the public HTTPS origin without a trailing slash; this APK does not need `adb reverse`. Without a keystore the release APK is unsigned. Read the certificate with `apksigner verify --print-certs`, convert its SHA-256 to colon-separated uppercase bytes and set `ANDROID_CERT_SHA256` on the server. That enables wallet identity verification via `/.well-known/assetlinks.json` for `com.shiftproof`. Identity verification with a production certificate on a real Seeker is untested. Devnet uses the public Solana devnet RPC; mainnet requires a full backend-only `SOLANA_RPC_URL`. Never put CoinGecko or RPC keys in Android.
 
 ## How CoinGecko API is used
+
+The app shows the opening and closing SOL exchange rates beside the local-currency invoice total. It uses the closing rate to calculate the SOL due and includes both rates in the signed receipt so the client can check the math.
 
 [Rates by CoinGecko API](https://www.coingecko.com/en/api). The proxy calls `/simple/price` with `ids=solana`, all eight supported `vs_currencies`, and `include_last_updated_at=true`. `COINGECKO_API_KEY` selects the Pro API and `x-cg-pro-api-key`; otherwise `COINGECKO_DEMO_KEY` selects the public API and `x-cg-demo-api-key`. It coalesces concurrent calls, caches successful results and rejects stale quotes. Start/end prices can coincide. The local total is hourly rate × elapsed seconds / 3,600 rounded half-up to the currency's default fraction digits; SOL due is that total divided by the closing price rounded half-up to nine decimals. Signed lamports are exactly the rounded SOL due × 1,000,000,000. V2 records both opening and closing conversions, the rate source, and each mark's exact fix time. Rates are indicative marks, not swap offers.
 
@@ -79,5 +83,11 @@ create_invoice: 5xBoGTFMmCdpoiKUaGUewbnbmjfvJ45apgnvGEQAJjjuqAEhGHwx8ZZUn2xdmEEq
 pay_invoice: 5JXCeCFK1nwi43D66cz5SBP8kjjxb5Rjbpp1yHZtv4KSTu3EXmqSi3DsfB2EgYiorH8fwgVoXn4KSYAdTrNq2gJe
 Finalized on-chain state: Paid
 ```
+
+## Security and limits
+
+- Keep provider keys and the release signing key off the phone and outside Git. The verifier checks the receipt in the browser, not on a server that stores invoices.
+- A valid signature proves that the wallet signed the receipt. It does not prove the job happened, the device clock was right, or the client paid. Check payment separately.
+- The public payment examples use devnet, and the local mainnet fork uses copied accounts. Neither spends mainnet funds. Real-device use of the new release signing certificate on a Seeker has not been tested.
 
 [registry-demo]: https://shiftproof-long-tail.vercel.app/#r=U2hpZnRwcm9vZiB2MgpKb2I6IEV2ZW50IHBob3RvZ3JhcGh5CkJpbGwgdG86IE5vcnRoc3RhciBFdmVudHMKSW52b2ljZSBJRDogNmo0d3NmS3dCclEzM204MTk1ZXVnRzJ2MWVOTHZyWkZtcnhCcDhNY29INXgKU3RhcnQ6IDIwMjYtMTItMTJUMTg6MTM6MjZaCkVuZDogMjAyNi0xMi0xMlQxODoyMTo0MFoKSG91cmx5OiBVU0QgMzYuMDAKVG90YWw6IFVTRCA0Ljk0ClBheSB0bzogM2lzc0t5dTFNeGRHeFUyYXRyQkhVVERVN0Eyc0dZMlZnZWo1REJSODFGY0QKQ2x1c3RlcjogZGV2bmV0ClJlZmVyZW5jZTogNmo0d3NmS3dCclEzM204MTk1ZXVnRzJ2MWVOTHZyWkZtcnhCcDhNY29INXgKUmF0ZSBzb3VyY2U6IENvaW5HZWNrbyBBUEkgLyBTT0wgaW4gVVNEOyBvcGVuaW5nIDIwMjYtMTItMTJUMTg6MTM6MjZaLCBjbG9zaW5nIDIwMjYtMTItMTJUMTg6MjE6NDBaCk9wZW46IDU3LjU3IEAgMjAyNi0xMi0xMlQxODoxMzoyNloKRHVlIGF0IG9wZW46IDAuMDg1ODA4NTgxIFNPTApDbG9zZTogNTcuNCBAIDIwMjYtMTItMTJUMTg6MjE6NDBaCkR1ZSBhdCBjbG9zZTogMC4wODYwNjI3MTggU09MClBob3RvIFNIQTI1Njogbm9uZQpJbnZvaWNlIG9ubHkuIE5vdCBhIHBheW1lbnQuCldhbGxldDogM2lzc0t5dTFNeGRHeFUyYXRyQkhVVERVN0Eyc0dZMlZnZWo1REJSODFGY0QKU2lnbmF0dXJlOiA0UzVUa0FLaDI3Y3FKcFpmNTM1eXRhUjVIOTl2eURpdXd6SkVkckV3UDJTMnpzdGZzN0pLUnFKZnpCcDM5eW1kM1Z3enJ1dkg1bWE3WUNTS2FEcndUR3da
