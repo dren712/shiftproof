@@ -364,13 +364,14 @@ function photoCheck(invoice, file, subtle) {
     .catch(() => 'Photo could not be checked in this browser.')
 }
 
-async function checkPayment(invoice, fetchImpl) {
+async function checkPayment(invoice, fetchImpl, invoiceHash) {
   const params = new URLSearchParams({
     reference: invoice.reference,
     payTo: invoice.payTo,
     ...(invoice.skr ? {mint: SKR_MINT, atomicAmount: invoice.skrAtomicAmount} : {lamports: invoice.lamports}),
     cluster: invoice.cluster,
   })
+  if (invoiceHash) params.set('invoiceHash', invoiceHash)
   const response = await fetchImpl(`/payment?${params}`, {method: 'GET', cache: 'no-store', redirect: 'error'})
   const body = await response.text()
   let result
@@ -380,30 +381,41 @@ async function checkPayment(invoice, fetchImpl) {
     throw new Error(body || `HTTP ${response.status}`)
   }
   if (!response.ok && result.state !== 'unavailable') throw new Error(body || `HTTP ${response.status}`)
+  const registry = invoiceHash && result.registry?.state === 'open'
+    ? `On-chain invoice registry (devnet): OPEN · ${result.registry.address}. A direct Solana Pay transfer does not update it.`
+    : null
   const ignoredFailed = Number.isSafeInteger(result.ignoredFailed) && result.ignoredFailed >= 0
     ? result.ignoredFailed
     : 0
   const units = amount => invoice.skr ? `${fixed(BigInt(amount), 6)} SKR` : `${amount} lamports`
   switch (result.state) {
     case 'paid':
+      if (invoiceHash && result.registry?.state === 'paid') {
+        return {
+          state: 'paid',
+          text: `PAID · ${units(invoice.lamports)} finalized via the on-chain invoice registry (devnet).`,
+          registry: `Invoice PDA: ${result.registry.address}`,
+        }
+      }
       return {
         state: 'paid',
         text: `PAID · ${units(invoice.skr ? result.atomicAmount : result.lamports)} finalized.`,
         ignoredFailed,
+        registry,
         explorer: result.signature
           ? `https://explorer.solana.com/tx/${encodeURIComponent(result.signature)}?cluster=${invoice.cluster === 'devnet' ? 'devnet' : 'mainnet-beta'}`
           : null,
       }
     case 'short':
-      return {state: 'short', text: `SHORT · received ${units(result.received)}; missing ${units(result.missing)}.`, ignoredFailed}
+      return {state: 'short', text: `SHORT · received ${units(result.received)}; missing ${units(result.missing)}.`, ignoredFailed, registry}
     case 'pending':
-      return {state: 'pending', text: 'Payment is pending finalization. It is not paid yet.', ignoredFailed}
+      return {state: 'pending', text: 'Payment is pending finalization. It is not paid yet.', ignoredFailed, registry}
     case 'none':
-      return {state: 'none', text: 'Not paid yet.', ignoredFailed}
+      return {state: 'none', text: 'Not paid yet.', ignoredFailed, registry}
     case 'refused':
-      return {state: 'refused', text: `Payment refused: ${result.reason ?? 'transaction is not a valid transfer.'}`, ignoredFailed}
+      return {state: 'refused', text: `Payment refused: ${result.reason ?? 'transaction is not a valid transfer.'}`, ignoredFailed, registry}
     case 'unavailable':
-      return {state: 'unavailable', text: `Payment check unavailable: ${result.reason ?? 'mainnet check unavailable'}.`, ignoredFailed}
+      return {state: 'unavailable', text: `Payment check unavailable: ${result.reason ?? 'mainnet check unavailable'}.`, ignoredFailed, registry}
     default:
       throw new Error('Payment server returned an unknown state.')
   }
@@ -429,12 +441,13 @@ export async function verifyReceipt(receipt, {
   } catch (error) {
     return {ok: false, message: `Invalid wallet key or signature encoding: ${error.message}`}
   }
+  const messageBytes = new TextEncoder().encode(parts.message)
   let signatureCheck
   try {
     signatureCheck = await verifyEd25519(
       publicKey,
       signature,
-      new TextEncoder().encode(parts.message),
+      messageBytes,
       {subtle, fallback},
     )
   } catch (error) {
@@ -460,8 +473,13 @@ export async function verifyReceipt(receipt, {
   let payment = null
   let paymentError = null
   if (invoice.version >= 2) {
+    const invoiceHash = invoice.cluster === 'devnet' && subtle?.digest
+      ? await subtle.digest('SHA-256', messageBytes)
+        .then(digest => [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join(''))
+        .catch(() => null)
+      : null
     try {
-      payment = await checkPayment(invoice, fetchImpl)
+      payment = await checkPayment(invoice, fetchImpl, invoiceHash)
     } catch (error) {
       paymentError = `Payment check unavailable: ${error.message ?? 'network error'}.`
     }
@@ -520,7 +538,7 @@ export function setupVerifier(document, {
     const {invoice, payment} = result
     const cards = [
       ['Signature', 'Valid wallet signature.', result.fallback && 'Compatibility verifier used for this browser.'],
-      ['Payment status', payment?.text ?? result.paymentError ?? 'No payment reference on this invoice.',
+      ['Payment status', payment?.text ?? result.paymentError ?? 'No payment reference on this invoice.', payment?.registry,
         payment?.ignoredFailed > 0 && `${payment.ignoredFailed} failed attempts ignored`],
       ['Invoice', `${invoice.currency} ${invoice.total} · ${invoice.skr ? invoice.skr + ' SKR' : invoice.due + ' SOL'}`,
         `Job: ${invoice.job}`, invoice.billTo && `Bill to: ${invoice.billTo}`, `Version ${invoice.version}`],

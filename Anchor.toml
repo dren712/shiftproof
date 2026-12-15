@@ -1,0 +1,12 @@
+[programs.localnet]
+shiftproof = "szdsGZukEUKwiKGbhxfzvLto4NxU5NFea5W6ksF1MQT"
+
+[programs.devnet]
+shiftproof = "szdsGZukEUKwiKGbhxfzvLto4NxU5NFea5W6ksF1MQT"
+
+[provider]
+cluster = "Localnet"
+wallet = "~/.config/solana/id.json"
+
+[scripts]
+test = "node --test tests/*.test.mjs"

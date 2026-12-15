@@ -23,3 +23,6 @@ local.properties
 dist/
 .wrangler/
 .dev.vars
+/target/
+/test-ledger/
+*-keypair.json

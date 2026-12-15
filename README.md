@@ -12,7 +12,7 @@ Built during Long Tail in December 2026 from the **official Kotlin Compose minim
 2. Start an Android emulator (API 35 recommended) with a compatible wallet, e.g. [Solana Mobile Fake Wallet](https://github.com/solana-mobile/mobile-wallet-adapter/releases) for testing. Run `adb reverse tcp:8787 tcp:8787`, keeping the server running. **The local debug APK needs this step.**
 3. Build and install with `./gradlew installDebug` or `adb install -r Shiftproof-local.apk` if using the supplied APK. `npm test` runs the verifier and invoice tests.
 4. Try **See a sample invoice** without connecting. For your own shift enter a job, optional bill-to name and hourly rate, clock in, and optionally take a photo. Clock out to create a unique Solana Pay reference. Connect via Seeker Connect, review the v2 invoice and QR, then sign the exact message. Signing does not move funds. Use only devnet and a throwaway wallet for payment testing.
-5. The receipt offers a Solana Pay link/QR, a payment-state check, and a shareable verifier link. The verifier reads its base64url receipt fragment locally; its `/payment` request sends only the reference, recipient, amount, cluster and token (if applicable). You can also paste the exact signed text into http://localhost:8787. Optionally select the **original** photo (not a messenger-compressed copy). Changing a digit invalidates the signature. No posted invoices or photo uploads.
+5. The receipt offers a Solana Pay link/QR, a payment-state check, and a shareable verifier link. The verifier reads its base64url receipt fragment locally; its `/payment` request sends the reference, recipient, amount, cluster and, when applicable, the token or signed message digest. You can also paste the exact signed text into http://localhost:8787. Optionally select the **original** photo (not a messenger-compressed copy). Changing a digit invalidates the signature. No posted invoices or photo uploads.
 
 **Mainnet option:** The app can check whether the connected wallet holds a Seeker Genesis Token. Select **Settle in SKR** after clocking out to sign the amount agreed with your client as a v3 invoice. The CoinGecko SOL quote remains a reference; it is not an SKR conversion. The QR uses the [official SKR mint](https://docs.solanamobile.com/solana-mobile-stack/skr) as its Solana Pay `spl-token` parameter. Devnet remains SOL-only.
 
@@ -45,3 +45,22 @@ See [the emulator walkthrough](docs/screenshots/) for wallet decline, signing, p
 **Paid devnet demo:** The v1.1.0 Android emulator generated a signed invoice and Solana Pay QR for **0.004717837 SOL**. A separate devnet payer sent the exact amount with the invoice reference. Both the app and the [public verifier](https://shiftproof-long-tail.vercel.app/) showed the payment as **PAID** after finalization. [View the finalized devnet transaction on Solscan](https://solscan.io/tx/4A5jV3nodLQRM5zW64jLsqpkcfmqigZtu1aDGUbBdqYwiQy8F9nH4nLdapnRiKjikjEugk5GvcBKLxGNjHps8fTu?cluster=devnet). No mainnet funds moved.
 
 Seeker Connect requests authorization for the configured Solana cluster and an off-chain Ed25519 message signature. No fees or balance are required to sign. The Android app verifies the returned signature before saving it. The browser rejects small-order Ed25519 points before verification, uses Web Crypto where available and otherwise falls back to vendored `@noble/ed25519` **3.3.0** ([source](https://github.com/paulmillr/noble-ed25519/tree/3.3.0)). It parses v1–v3 invoices against exact schemas and recomputes arithmetic; it can optionally compare SHA-256 against the image. A `/payment` check requires a finalized transaction with the reference in its account keys and a transfer of the correct asset to the recipient: native SOL for v2, or the canonical mainnet SKR mint for v3. Failed transactions never count as paid; confirmed-but-not-finalized signatures remain pending. The signature proves control of a key, not the owner's identity, work, time, rate provenance or payment. Times rely on the device clock. Verify the wallet independently. Sharing the photo may expose embedded metadata. A single active shift is saved privately on device; share it before clearing.
+
+### Anchor invoice registry (SOL, devnet only)
+
+The [Anchor program](programs/shiftproof/src/lib.rs) adds an optional settlement path. The freelancer signs `create_invoice` and funds a PDA derived from `["invoice", freelancer, reference]`. It records both wallets, the lamport amount, fiat minor units and currency, the declared CoinGecko closing mark (decimal mantissa, scale, and Unix timestamp), and the SHA-256 of the exact UTF-8 text signed by the freelancer, excluding the Signature and Verifier lines. `pay_invoice` requires the named client to sign and transfers the exact lamports directly to the freelancer via the System Program. It changes the PDA from `Open` to `Paid` only if the transfer succeeds. There is no escrow, and a second program payment is rejected.
+
+**On-chain:** the registered terms and whether the program settled the invoice. **Off-chain:** the receipt, wallet message signature, invoice math, photo and CoinGecko quote verification; the program does not verify any of these or fetch rates. Android's existing Solana Pay QR still makes a direct transfer and does not create or update a PDA. The web verifier checks the signed receipt first, then checks for a finalized devnet PDA matching its recipient, reference, amount and message digest. It distinguishes registry settlement from the existing reference-based transfer check. SKR invoices do not use the registry.
+
+Build and test the SBF program using Solana CLI 2.1.21 and Node 22.9+. With a local-only Solana keypair at `$ANCHOR_WALLET`:
+
+```sh
+npm ci
+cargo build-sbf --tools-version v1.52 -- --locked
+solana-test-validator --reset --ledger target/registry-local-ledger --bind-address 127.0.0.1 \
+  --mint "$(solana-keygen pubkey "$ANCHOR_WALLET")" \
+  --bpf-program szdsGZukEUKwiKGbhxfzvLto4NxU5NFea5W6ksF1MQT target/deploy/shiftproof.so
+# In another shell with the same ANCHOR_WALLET:
+node --test tests/*.test.mjs
+node migrations/demo-invoice.mjs localnet "$ANCHOR_WALLET"
+```

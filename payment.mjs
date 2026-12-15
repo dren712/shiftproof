@@ -1,3 +1,5 @@
+import {readInvoiceRegistry} from './invoice-registry.mjs'
+
 const ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
 const SYSTEM_PROGRAM = '11111111111111111111111111111111'
 const TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'
@@ -129,6 +131,23 @@ export async function checkPayment(params, {
     return result(503, {state: 'unavailable', reason: 'mainnet check unavailable'})
   }
   const endpoint = input.cluster === 'devnet' ? DEVNET_RPC : mainnetRpcUrl
+  const invoiceHash = params.invoiceHash
+  const registry = input.cluster === 'devnet' && !input.mint && /^[a-f0-9]{64}$/.test(invoiceHash ?? '')
+    ? await readInvoiceRegistry(rpc.bind(null, fetchImpl, endpoint), {...input, invoiceHash}).catch(() => null)
+    : null
+  if (registry?.state === 'paid') {
+    return result(200, {state: 'paid', lamports: input.amount.toString(), registry})
+  }
+  try {
+    const response = await checkReferencedTransfer(input, endpoint, fetchImpl, now)
+    return registry ? result(response.status, {...response.body, registry}) : response
+  } catch (error) {
+    if (!registry) throw error
+    return result(503, {state: 'unavailable', reason: 'transfer check unavailable', registry})
+  }
+}
+
+async function checkReferencedTransfer(input, endpoint, fetchImpl, now) {
   const cacheKey = `${input.cluster}:${input.reference}:${input.payTo}:${input.mint ?? 'sol'}:${input.amount}`
   const cached = paidCache.get(cacheKey)
   if (cached && cached.expires > now()) return result(200, cached.body)
