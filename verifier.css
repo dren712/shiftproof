@@ -71,3 +71,9 @@ output[data-state="verified"]{display:grid;grid-template-columns:repeat(2,minmax
 footer{padding:24px 0;color:var(--muted);font-size:13px}
 @media(max-width:780px){.workspace{grid-template-columns:1fr}.hero{padding:38px 0 24px}}
 @media(max-width:480px){.shell{width:calc(100% - 32px)}.top nav{min-height:62px}.nav-meta{gap:8px}.nav-link{display:none}.hero p{font-size:15px}.panel{padding:16px}.actions button{flex:1 1 100%}.sample-amount{font-size:28px}footer,footer div{gap:10px}}
+
+@font-face{font-family:BrandDisplay;src:url('/brand/display.woff2') format('woff2');font-weight:400 700;font-display:swap}
+h1,.brand,.app-bar nav>a{font-family:BrandDisplay,Inter,system-ui,sans-serif}
+h1{line-height:1.02;text-wrap:balance}
+.brand img{flex:none;border-radius:8px}
+.top{box-shadow:inset 0 2px #142820}

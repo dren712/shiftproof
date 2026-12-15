@@ -4,7 +4,7 @@
   "outputDirectory": ".vercel-static",
   "functions": {
     "api/dispatch.mjs": {
-      "includeFiles": "{verify.html,verify.mjs,verifier.css,inter-latin.woff2,INTER-OFL.txt,favicon.ico,og-image.png,sample-receipt.txt,vendor/noble-ed25519-3.3.0/index.js}",
+      "includeFiles": "{verify.html,verify.mjs,verifier.css,inter-latin.woff2,INTER-OFL.txt,favicon.ico,og-image.png,sample-receipt.txt,vendor/noble-ed25519-3.3.0/index.js,public/brand/**}",
       "maxDuration": 60
     }
   },

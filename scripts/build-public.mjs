@@ -1,5 +1,5 @@
 // Copies the public files into dist/ for static hosts. Never copies .env, keystores or source.
-import {mkdir, copyFile, rm, writeFile} from 'node:fs/promises'
+import {mkdir, copyFile, cp, rm, writeFile} from 'node:fs/promises'
 import {assetLinksForCertificate} from '../assetlinks.mjs'
 
 await rm('dist', {recursive: true, force: true})
@@ -12,6 +12,7 @@ await copyFile('inter-latin.woff2', 'dist/inter-latin.woff2')
 await copyFile('INTER-OFL.txt', 'dist/INTER-OFL.txt')
 await copyFile('favicon.ico', 'dist/favicon.ico')
 await copyFile('og-image.png', 'dist/og-image.png')
+await cp('public/brand', 'dist/brand', {recursive: true})
 await copyFile('sample-receipt.txt', 'dist/sample-receipt.txt')
 await copyFile('vendor/noble-ed25519-3.3.0/index.js', 'dist/vendor/noble-ed25519-3.3.0/index.js')
 await copyFile('vendor/noble-ed25519-3.3.0/package.json', 'dist/vendor/noble-ed25519-3.3.0/package.json')

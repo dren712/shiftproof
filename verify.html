@@ -10,16 +10,17 @@
   <meta property="og:type" content="website">
   <meta property="og:title" content="Shiftproof · Verify an invoice">
   <meta property="og:description" content="Check a signed SOL invoice before you pay. No wallet required.">
-  <meta property="og:image" content="https://shiftproof-long-tail.vercel.app/og-image.png">
-  <link rel="icon" href="/favicon.ico">
+  <meta property="og:image" content="https://shiftproof-long-tail.vercel.app/brand/og.png">
+  <link rel="icon" href="/brand/mark.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/brand/icon-180.png">
   <link rel="stylesheet" href="/verifier.css">
 </head>
 <body>
   <a class="skip" href="#invoice">Skip to invoice checker</a>
   <header class="top">
     <nav class="shell" aria-label="Shiftproof">
-      <a class="brand" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9"/><path d="m17 6-7 11h6l-1 9 7-12h-6z"/></svg> Shiftproof</a>
-      <div class="nav-meta"><span class="pill"><i></i> Devnet demo</span><a class="nav-link" href="https://github.com/dren712/shiftproof/releases/tag/v1.1.0">Get Android app ↗</a></div>
+      <a class="brand" href="/"><img src="/brand/mark.svg" width="32" height="32" alt=""> Shiftproof</a>
+      <div class="nav-meta"><span class="pill"><i></i> Solana devnet demo</span><a class="nav-link" href="https://github.com/dren712/shiftproof/releases/tag/v1.1.0">Get Android app ↗</a></div>
     </nav>
   </header>
   <main class="shell">
@@ -61,7 +62,7 @@
     </div>
     <details class="limits"><summary>What verification proves</summary><p>A signature binds a wallet key to the text; it does not prove identity, hours, or that work happened. The closing mark can be up to five minutes old. A payment check sends only the reference, recipient, amount, cluster and token if applicable, never the receipt text or photo. Finality is not an anti-replay guarantee.</p></details>
   </main>
-  <footer class="shell"><span>Rates by <a href="https://www.coingecko.com/en/api">CoinGecko API</a></span><div><a href="https://github.com/dren712/shiftproof">GitHub ↗</a><a href="https://solana.com">Solana ↗</a></div></footer>
+  <footer class="shell"><span><a href="https://www.coingecko.com/en/api">Powered by CoinGecko API</a></span><div><a href="https://github.com/dren712/shiftproof">GitHub ↗</a><a href="https://solana.com">Built on Solana</a></div></footer>
   <script type="module" src="/verify.mjs"></script>
 </body>
 </html>

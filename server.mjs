@@ -19,6 +19,10 @@ const files = {
   '/INTER-OFL.txt': ['text/plain; charset=utf-8', await file('INTER-OFL.txt')],
   '/favicon.ico': ['image/x-icon', await file('favicon.ico')],
   '/og-image.png': ['image/png', await file('og-image.png')],
+  ...Object.fromEntries(await Promise.all([
+    ['mark.svg', 'image/svg+xml'], ['display.woff2', 'font/woff2'],
+    ['og.png', 'image/png'], ['icon-180.png', 'image/png'],
+  ].map(async ([name, type]) => [`/brand/${name}`, [type, await file(`public/brand/${name}`)]]))),
   '/verify.mjs': ['text/javascript; charset=utf-8', await file('verify.mjs')],
   '/vendor/noble-ed25519-3.3.0/index.js': [
     'text/javascript; charset=utf-8',
