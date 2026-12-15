@@ -64,3 +64,16 @@ solana-test-validator --reset --ledger target/registry-local-ledger --bind-addre
 node --test tests/*.test.mjs
 node migrations/demo-invoice.mjs localnet "$ANCHOR_WALLET"
 ```
+
+#### Mainnet fork
+
+The suite passed against a local `solana-test-validator` started with `--url mainnet-beta` and `--clone` for two funded, System Program-owned mainnet SOL wallets: `7pYQewCygX9wqMLzaNiJz8tkCSDpWDb8AidxBz5w1u4A` and `7bEUFDcxMKQXNUxyUC9ng9oH752Mbhh8X6wjSKFo9fd8`. Run the suite with `SHIFTPROOF_CLONED_CLIENT` set to either address to exercise it as the registered client and verify that a different signer cannot pay as that client. The successful demo used locally generated signers and local SOL on the same validator. Nothing was deployed or sent to real mainnet.
+
+Local mainnet-fork demo output (not public explorer links):
+
+```text
+Invoice PDA: Ayr3Cb2Dgn5u8zoM8HvFmxXAuwsmbaegFpjrNcSQjAa9
+create_invoice: 3YtS7T3T5FPRLgLM2T5ABVzuX4QYQ3qmADaAircuNhRHz4fax9khU65y7gykc3ZyF8dPkA4s76MdUXKumXpSN8ZF
+pay_invoice: 4Zec3VEBcgim9i2Ei19GA6ajpS4sXpmcCWH6RenoiQLux67DeK7Bpi38ArZmvF5DLAoUimfQknhUTp5p9aBHi1YQ
+Finalized on-chain state: Paid
+```
