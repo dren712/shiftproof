@@ -108,21 +108,45 @@ function mockPayment(state = 'none', responseOptions = {}) {
 }
 
 function verifierDocument(hash = '') {
+  const node = () => ({
+    children: [], text: '',
+    get textContent() { return this.text + this.children.map(child => child.textContent).join('') },
+    set textContent(value) { this.text = value; this.children = [] },
+    append(...children) { this.children.push(...children) },
+    replaceChildren(...children) { this.text = ''; this.children = children },
+  })
   const fields = {
     textarea: {value: '', focus() {}},
     input: {files: [], value: ''},
     '#verify': {},
     '#sample': {},
-    output: {textContent: ''},
+    output: node(),
     '#mode': {textContent: ''},
     '#payment-explorer': {hidden: true},
   }
   return {
     fields,
-    document: {querySelector: selector => fields[selector]},
+    document: {querySelector: selector => fields[selector], createElement: node},
     location: {hash},
   }
 }
+
+test('signed v3 requests the agreed SKR amount on mainnet only', async () => {
+  const pair = keyPair()
+  const message = validV2(pair).message.replace('Shiftproof v2', 'Shiftproof v3').replace('Cluster: devnet', 'Cluster: mainnet')
+    .replace('Photo SHA256:', 'Agreed settlement: 12.345678 SKR\nPhoto SHA256:')
+  const payment = mockPayment({state: 'paid', atomicAmount: '12345678'})
+  const result = await verifyReceipt(signedReceipt(message, pair.privateKey), {fetchImpl: payment.fetchImpl})
+  assert.equal(result.payment?.text, 'PAID · 12.345678 SKR finalized.')
+  const query = new URL(payment.calls[0].url, 'https://verifier.test').searchParams
+  assert.equal(query.get('atomicAmount'), '12345678')
+  assert.match(query.get('mint'), /^SKRbvo/)
+  assert.equal(query.has('lamports'), false)
+  for (const invalid of [message.replace('mainnet', 'devnet'), message.replace('12.345678', '0.000000')]) {
+    assert.equal((await verifyReceipt(signedReceipt(invalid, pair.privateKey), {fetchImpl: payment.fetchImpl})).ok, false)
+  }
+  assert.equal(payment.calls.length, 1)
+})
 
 test('v1 invoices remain accepted and v1 verification does not query payment', async () => {
   const pair = keyPair()
@@ -171,6 +195,7 @@ test('verifier shows ignored failed attempts and renders unavailable JSON respon
   await fields['#verify'].onclick()
   assert.match(fields.output.textContent, /Not paid yet\./)
   assert.match(fields.output.textContent, /1 failed attempts ignored/)
+  assert.deepEqual(fields.output.children.map(card => card.children[0].textContent), ['Signature', 'Payment status', 'Invoice', 'Photo'])
   assert.equal(fields['#payment-explorer'].hidden, true)
 
   const unavailable = await verifyReceipt(receipt, {
