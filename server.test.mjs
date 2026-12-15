@@ -27,6 +27,11 @@ test('hosted entry serves verifier assets and a query-bearing payment request', 
     assert.match(verifier.headers.get('content-security-policy'), /font-src 'self'/)
     assert.match((await fetch(base + 'verifier.css')).headers.get('content-type'), /^text\/css/)
     assert.equal((await fetch(base + 'inter-latin.woff2')).headers.get('content-type'), 'font/woff2')
+    for (const logo of ['coingecko-symbol.svg', 'solana-logomark.svg']) {
+      const response = await fetch(base + 'brand/' + logo)
+      assert.equal(response.status, 200)
+      assert.match(response.headers.get('content-type'), /^image\/svg\+xml/)
+    }
     assert.equal((await fetch(base + 'vendor/noble-ed25519-3.3.0/index.js')).status, 200)
     assert.equal((await fetch(base + 'payment&cluster=bad')).status, 400)
   } finally { server.close() }
